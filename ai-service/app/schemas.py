@@ -1,0 +1,116 @@
+from typing import Any, Literal, Optional
+
+from pydantic import BaseModel, Field
+
+
+class Candle(BaseModel):
+    time: float
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+
+
+class AnalyzeRequest(BaseModel):
+    symbol: str
+    pair: str
+    timeframe: str = "1h"
+    current_price: float
+    candles: list[Candle]
+
+
+class PredictRequest(AnalyzeRequest):
+    pass
+
+
+class ConsensusRequest(BaseModel):
+    symbol: str
+    pair: str
+    timeframe: str = "1h"
+    current_price: float
+    # ~1 year daily candles for structure
+    candles_long: list[Candle]
+    # Recent shorter candles for timing confirmation
+    candles_short: list[Candle] = Field(default_factory=list)
+    short_interval: str = "1h"
+
+
+class SupportingPrediction(BaseModel):
+    name: str
+    label: str
+    signal: Literal["BUY", "SELL", "HOLD", "WAIT"]
+    trend: Literal["Bullish", "Bearish", "Neutral"]
+    confidence: float
+    bullishProbability: float
+    bearishProbability: float
+    candleCount: int
+    dataQuality: Literal["ok", "insufficient", "demo"] = "ok"
+
+
+class ScanItem(BaseModel):
+    symbol: str
+    pair: str
+    current_price: float
+    change_24h: float = 0
+    volume_24h: float = 0
+    candles: list[Candle]
+
+
+class ScanRequest(BaseModel):
+    items: list[ScanItem]
+    timeframe: str = "1h"
+
+
+class ChatRequest(BaseModel):
+    message: str
+    context: Optional[dict[str, Any]] = None
+
+
+class TechnicalIndicators(BaseModel):
+    rsi14: Optional[float] = None
+    macd: Optional[float] = None
+    macdSignal: Optional[float] = None
+    macdHist: Optional[float] = None
+    ema20: Optional[float] = None
+    ema50: Optional[float] = None
+    sma20: Optional[float] = None
+    sma50: Optional[float] = None
+    bbUpper: Optional[float] = None
+    bbMiddle: Optional[float] = None
+    bbLower: Optional[float] = None
+    atr14: Optional[float] = None
+    volumeSma20: Optional[float] = None
+    support: Optional[float] = None
+    resistance: Optional[float] = None
+    trend: Literal["Bullish", "Bearish", "Neutral"] = "Neutral"
+    momentum: Optional[float] = None
+
+
+class PredictionOut(BaseModel):
+    symbol: str
+    pair: str
+    currentPrice: float
+    timeframe: str
+    signal: Literal["BUY", "SELL", "HOLD", "WAIT"]
+    trend: Literal["Bullish", "Bearish", "Neutral"]
+    entryLow: Optional[float] = None
+    entryHigh: Optional[float] = None
+    targetPrice: Optional[float] = None
+    target2: Optional[float] = None
+    stopLoss: Optional[float] = None
+    confidence: float = Field(ge=0, le=1)
+    risk: Literal["Low", "Medium", "High"]
+    bullishProbability: float
+    bearishProbability: float
+    expectedReturn: Optional[float] = None
+    volatility: Optional[float] = None
+    indicators: TechnicalIndicators
+    reasoning: str
+    rationale: list[str] = Field(default_factory=list)
+    supportingPredictions: list[SupportingPrediction] = Field(default_factory=list)
+    enginesAgree: bool = False
+    agreement: Literal["agree", "disagree", "single"] = "single"
+    modelVersion: str
+    timestamp: str
+    dataQuality: Literal["ok", "insufficient", "demo"] = "ok"
