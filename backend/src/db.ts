@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import ws from "ws";
 import { config } from "./config";
 
 let supabase: SupabaseClient | null = null;
@@ -34,10 +35,15 @@ export async function connectDb(): Promise<void> {
   }
 
   // Trusted server client only — bypasses RLS for Express admin operations.
+  // Provide `ws` so realtime works on hosts without a global WebSocket.
   supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
+    },
+    realtime: {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      transport: ws as any,
     },
   });
 
