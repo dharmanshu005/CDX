@@ -140,7 +140,7 @@ def _combine_engines(
     risks = [e["risk"] for e in pool]
     risk = "High" if "High" in risks else "Medium" if "Medium" in risks else "Low"
 
-    # Prefer 1h / 15m indicators for levels (more stable than 1m)
+    # Prefer 1h / 15m indicators for display; widen S/R across all TFs to maximize targets
     preferred = None
     for name in ("tf_1h", "tf_15m", "tf_30m", "tf_5m", "tf_1m"):
         hit = next((e for e in engines if e["name"] == name and e["dataQuality"] == "ok"), None)
@@ -151,8 +151,25 @@ def _combine_engines(
         preferred = next((e for e in usable), engines[0] if engines else None)
 
     indicators: TechnicalIndicators = (
-        preferred["indicators"] if preferred else TechnicalIndicators()
+        preferred["indicators"].model_copy()
+        if preferred
+        else TechnicalIndicators()
     )
+    # Across every short chart: highest resistance + lowest support → larger profit room
+    resists = [
+        e["indicators"].resistance
+        for e in usable
+        if e.get("indicators") and e["indicators"].resistance is not None
+    ]
+    supports = [
+        e["indicators"].support
+        for e in usable
+        if e.get("indicators") and e["indicators"].support is not None
+    ]
+    if resists:
+        indicators.resistance = max(resists)
+    if supports:
+        indicators.support = min(supports)
 
     quality = "ok" if usable else "insufficient"
 
@@ -203,6 +220,7 @@ def _combine_engines(
                 else f"Combined bias {setup_side}; provisional open/close until majority agrees."
             ),
             f"Votes BUY={len(buy_votes)} SELL={len(sell_votes)} of {len(usable)} usable intervals.",
+            "Closing targets prioritize max chart-supported profit (min 20%, no upper cap).",
         ]
         rationale.extend(
             build_rationale(

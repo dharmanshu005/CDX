@@ -74,24 +74,44 @@ export function localPredict(input: {
       : trend === "Bearish" || bearishProbability > bullishProbability
         ? "SELL"
         : "BUY";
-  // Min 20% profit floor; no max — ATR / S-R can push targets higher
+  // Maximize profit: min 20% floor, no max — S/R + measured moves can be 30/50/100%+
   const minProfit = 0.2;
   const stopPct = 0.1;
   const band = Math.max(atrProxy * 0.35, price * 0.005);
   const bearishSetup = setupSide === "SELL";
   const atrT1 = atrProxy * 4;
   const atrT2 = atrProxy * 7;
+  const swingRange =
+    support != null && resistance != null && resistance > support
+      ? resistance - support
+      : 0;
   let target1: number | null = null;
   let target2: number | null = null;
   if (!insufficient) {
     if (bearishSetup) {
       const floor = price * (1 - minProfit);
-      target1 = Math.min(floor, price - atrT1, support ?? floor);
-      target2 = Math.min(target1 * 0.85, price - atrT2, support ?? target1);
+      const candidates = [floor, price - atrT1];
+      if (support != null) candidates.push(support);
+      if (swingRange > 0) {
+        candidates.push(price - swingRange, price - swingRange * 1.618);
+      }
+      target1 = Math.min(...candidates);
+      const t2c = [target1 * 0.85, price - atrT2];
+      if (support != null) t2c.push(support);
+      if (swingRange > 0) t2c.push(price - swingRange * 2, price - swingRange * 2.618);
+      target2 = Math.min(...t2c);
     } else {
       const floor = price * (1 + minProfit);
-      target1 = Math.max(floor, price + atrT1, resistance ?? floor);
-      target2 = Math.max(target1 * 1.15, price + atrT2, resistance ?? target1);
+      const candidates = [floor, price + atrT1];
+      if (resistance != null) candidates.push(resistance);
+      if (swingRange > 0) {
+        candidates.push(price + swingRange, price + swingRange * 1.618);
+      }
+      target1 = Math.max(...candidates);
+      const t2c = [target1 * 1.15, price + atrT2];
+      if (resistance != null) t2c.push(resistance);
+      if (swingRange > 0) t2c.push(price + swingRange * 2, price + swingRange * 2.618);
+      target2 = Math.max(...t2c);
     }
   }
 

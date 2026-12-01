@@ -124,7 +124,7 @@ export function AiInsightPanel({
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Opening &amp; closing (min 20%, no max)
+                  Opening &amp; closing — max profit (min 20%, no cap)
                 </div>
                 <span
                   className={
@@ -144,7 +144,7 @@ export function AiInsightPanel({
                   value={`${formatPrice(prediction.entryLow)} – ${formatPrice(prediction.entryHigh)}`}
                 />
                 <Metric
-                  label="Close T1 (min 20%)"
+                  label="Close T1 (min 20%, stretch OK)"
                   value={formatPrice(prediction.targetPrice)}
                   accent="positive"
                 />

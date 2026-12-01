@@ -75,7 +75,8 @@ def compute_indicators(candles: list[Candle]) -> tuple[TechnicalIndicators, pd.D
     df["volume_sma20"] = volume.rolling(20).mean()
     df["momentum"] = close.pct_change(10) * 100
 
-    lookback = min(50, len(df))
+    # Wide swing window so S/R can support 30–100%+ targets when the chart allows
+    lookback = min(max(50, len(df)), len(df))
     window = df.tail(lookback)
     support = float(window["low"].min())
     resistance = float(window["high"].max())
@@ -165,11 +166,10 @@ def levels_from_atr(
     timeframe: str = "1h",
 ) -> dict[str, float | None]:
     """
-    Open/close levels with a minimum ~20% profit floor and no maximum.
+    Maximize closing profit for the user: minimum ~20%, no maximum.
 
-    - Target 1 is at least +20% (BUY) / -20% (SELL), e.g. 5000 → ≥6000.
-    - If resistance / ATR structure implies a larger move, target goes higher (no cap).
-    - Target 2 extends further beyond target 1 when the chart allows.
+    Priority: pick the highest chart-supported target above the 20% floor
+    (30%, 40%, 50%, 100%+ are fine when S/R, ATR, or measured moves allow).
     """
     from .config import settings
 
@@ -187,7 +187,7 @@ def levels_from_atr(
     a = atr or price * 0.015
     band = max(a * 0.35, price * 0.005)
 
-    # Horizon only stretches ATR extensions (never lowers the 20% floor)
+    # Horizon stretches ATR / measured-move extensions (never below 20% floor)
     atr_mult_t1 = 3.0
     atr_mult_t2 = 5.0
     if timeframe in ("7d", "24h", "4h"):
@@ -195,21 +195,32 @@ def levels_from_atr(
     if timeframe in ("30d", "90d"):
         atr_mult_t1, atr_mult_t2 = 6.0, 10.0
 
+    swing_range = 0.0
+    if support is not None and resistance is not None and resistance > support:
+        swing_range = float(resistance - support)
+
     direction = signal if signal in ("BUY", "SELL") else "BUY"
     if direction == "BUY":
         floor_t1 = price * (1 + min_profit)
         atr_t1 = price + atr_mult_t1 * a
-        # Chart can push above 20% — no upper limit
+        # Maximize: take the highest of floor / ATR / swing high / measured moves
         candidates_t1 = [floor_t1, atr_t1]
         if resistance and resistance > price:
             candidates_t1.append(resistance)
+        if swing_range > 0:
+            # 1× / 1.618× measured moves from price (can reach 30–100%+ on wide charts)
+            candidates_t1.append(price + swing_range)
+            candidates_t1.append(price + swing_range * 1.618)
         t1 = max(candidates_t1)
 
         atr_t2 = price + atr_mult_t2 * a
-        stretch = t1 * 1.25  # at least 25% beyond T1 price distance from entry path
+        stretch = t1 + abs(t1 - price) * 0.35
         candidates_t2 = [t1 * 1.15, atr_t2, stretch]
         if resistance and resistance > t1:
             candidates_t2.append(resistance)
+        if swing_range > 0:
+            candidates_t2.append(price + swing_range * 2.0)
+            candidates_t2.append(price + swing_range * 2.618)
         t2 = max(candidates_t2)
 
         stop = price * (1 - stop_pct)
@@ -225,15 +236,22 @@ def levels_from_atr(
 
     floor_t1 = price * (1 - min_profit)
     atr_t1 = price - atr_mult_t1 * a
+    # Maximize short profit: lowest (farthest) of floor / ATR / swing low / measured moves
     candidates_t1 = [floor_t1, atr_t1]
     if support and support < price:
         candidates_t1.append(support)
-    t1 = min(candidates_t1)  # farther down = more short profit; no floor other than min 20%
+    if swing_range > 0:
+        candidates_t1.append(price - swing_range)
+        candidates_t1.append(price - swing_range * 1.618)
+    t1 = min(candidates_t1)
 
     atr_t2 = price - atr_mult_t2 * a
-    candidates_t2 = [t1 * 0.85, atr_t2, t1 - abs(price - t1) * 0.25]
+    candidates_t2 = [t1 * 0.85, atr_t2, t1 - abs(price - t1) * 0.35]
     if support and support < t1:
         candidates_t2.append(support)
+    if swing_range > 0:
+        candidates_t2.append(price - swing_range * 2.0)
+        candidates_t2.append(price - swing_range * 2.618)
     t2 = min(candidates_t2)
 
     stop = price * (1 + stop_pct)
