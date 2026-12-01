@@ -93,6 +93,22 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
             base["bearishProbability"],
         )
 
+    setup_side = (
+        base["signal"]
+        if base["signal"] in ("BUY", "SELL")
+        else ("BUY" if float(base["bullishProbability"]) >= float(base["bearishProbability"]) else "SELL")
+    )
+    if base["dataQuality"] != "insufficient" and base["signal"] not in ("BUY", "SELL"):
+        # Still size open/close from probability bias
+        levels = levels_from_atr(
+            req.current_price,
+            setup_side,
+            indicators.atr14,
+            indicators.support,
+            indicators.resistance,
+            timeframe=req.timeframe,
+        )
+
     return PredictionOut(
         symbol=req.symbol,
         pair=req.pair,
@@ -114,6 +130,8 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
         indicators=indicators,
         reasoning=reasoning,
         rationale=rationale,
+        setupConfirmed=base["signal"] in ("BUY", "SELL") and base["dataQuality"] == "ok",
+        setupSide=None if base["dataQuality"] == "insufficient" else setup_side,  # type: ignore[arg-type]
         modelVersion=settings.model_version,
         timestamp=datetime.now(timezone.utc).isoformat(),
         dataQuality=base["dataQuality"],  # type: ignore[arg-type]

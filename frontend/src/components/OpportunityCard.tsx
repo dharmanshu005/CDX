@@ -38,8 +38,7 @@ export function OpportunityCard({
     signal: row.signal,
     reasoning: "",
   };
-  const actionable =
-    (setup.signal === "BUY" || setup.signal === "SELL") &&
+  const hasLevels =
     setup.entryLow != null &&
     setup.targetPrice != null &&
     setup.stopLoss != null;
@@ -69,10 +68,10 @@ export function OpportunityCard({
         </div>
       </div>
 
-      {actionable ? (
+      {hasLevels ? (
         <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
           <Mini
-            label="Entry (open)"
+            label="Opening"
             value={
               detail
                 ? entryLabel(detail)
@@ -87,18 +86,15 @@ export function OpportunityCard({
             tone="sell"
           />
           <Mini
-            label="Target (close)"
+            label="Closing"
             value={formatPrice(setup.targetPrice)}
             tone="buy"
           />
-          <Mini
-            label="Risk"
-            value={row.risk}
-          />
+          <Mini label="Risk" value={row.risk} />
         </div>
       ) : (
-        <p className="mt-3 text-xs text-[var(--warning)]">
-          No open/close levels — wait for a clearer BUY/SELL.
+        <p className="mt-3 text-xs text-[var(--muted)]">
+          Open/close levels loading with full analysis…
         </p>
       )}
 

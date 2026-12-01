@@ -175,17 +175,10 @@ def levels_from_atr(
     resistance: float | None,
     timeframe: str = "1h",
 ) -> dict[str, float | None]:
+    """Always return open/close style levels. Neutral → mild BUY-side watch zone."""
     a = (atr or price * 0.015) * _level_scale(timeframe)
-    # HOLD / WAIT → no suggested open or close
-    if signal not in ("BUY", "SELL"):
-        return {
-            "entryLow": None,
-            "entryHigh": None,
-            "targetPrice": None,
-            "target2": None,
-            "stopLoss": None,
-        }
-    if signal == "BUY":
+    direction = signal if signal in ("BUY", "SELL") else "BUY"
+    if direction == "BUY":
         t1 = resistance if resistance and resistance > price else price + 2 * a
         return {
             "entryLow": price - 0.25 * a,
@@ -194,7 +187,6 @@ def levels_from_atr(
             "target2": max(t1, price) + 1.2 * a,
             "stopLoss": (support if support and support < price else price - 1.5 * a),
         }
-    # SELL
     t1 = support if support and support < price else price - 2 * a
     return {
         "entryLow": price - 0.15 * a,

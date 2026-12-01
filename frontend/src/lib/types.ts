@@ -114,6 +114,8 @@ export interface AiPrediction {
   supportingPredictions?: SupportingPrediction[];
   enginesAgree?: boolean;
   agreement?: "agree" | "disagree" | "single";
+  setupConfirmed?: boolean;
+  setupSide?: "BUY" | "SELL" | null;
   modelVersion: string;
   timestamp: string;
   dataQuality: "ok" | "insufficient" | "demo";

@@ -18,9 +18,8 @@ export function AiInsightPanel({
   const supporting = prediction?.supportingPredictions || [];
   const agree = prediction?.enginesAgree;
   const agreement = prediction?.agreement;
-  const actionable =
+  const hasLevels =
     !!prediction &&
-    (prediction.signal === "BUY" || prediction.signal === "SELL") &&
     prediction.entryLow != null &&
     prediction.targetPrice != null &&
     prediction.stopLoss != null;
@@ -115,18 +114,31 @@ export function AiInsightPanel({
             <Metric label="Risk" value={prediction.risk} />
           </div>
 
-          {actionable ? (
+          {hasLevels ? (
             <div>
-              <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                Suggested trade setup (open / close)
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                  Opening &amp; closing prices
+                </div>
+                <span
+                  className={
+                    prediction.setupConfirmed
+                      ? "rounded-full border border-[rgba(34,197,94,0.35)] bg-[rgba(34,197,94,0.12)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--buy)]"
+                      : "rounded-full border border-[rgba(240,180,41,0.35)] bg-[rgba(240,180,41,0.1)] px-2 py-0.5 text-[10px] font-semibold uppercase text-[var(--warning)]"
+                  }
+                >
+                  {prediction.setupConfirmed
+                    ? "Confirmed"
+                    : `Provisional ${prediction.setupSide || ""}`}
+                </span>
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Metric
-                  label="Entry (open)"
+                  label="Opening (entry)"
                   value={`${formatPrice(prediction.entryLow)} – ${formatPrice(prediction.entryHigh)}`}
                 />
                 <Metric
-                  label="Target (close)"
+                  label="Closing target"
                   value={formatPrice(prediction.targetPrice)}
                   accent="positive"
                 />
@@ -144,9 +156,7 @@ export function AiInsightPanel({
             </div>
           ) : (
             <div className="rounded-md border border-[rgba(240,180,41,0.35)] bg-[rgba(240,180,41,0.08)] px-3 py-2 text-xs text-[var(--warning)]">
-              No trade setup yet — engines have not agreed on BUY or SELL for
-              this horizon. Wait for a clearer chart consensus before opening a
-              position.
+              Not enough candle history yet for opening and closing prices.
             </div>
           )}
 

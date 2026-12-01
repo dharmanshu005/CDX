@@ -111,6 +111,10 @@ class PredictionOut(BaseModel):
     supportingPredictions: list[SupportingPrediction] = Field(default_factory=list)
     enginesAgree: bool = False
     agreement: Literal["agree", "disagree", "single"] = "single"
+    # True when BUY/SELL engines agree — open/close are actionable
+    setupConfirmed: bool = False
+    # BUY or SELL used to size open/close even if consensus is HOLD
+    setupSide: Optional[Literal["BUY", "SELL"]] = None
     modelVersion: str
     timestamp: str
     dataQuality: Literal["ok", "insufficient", "demo"] = "ok"

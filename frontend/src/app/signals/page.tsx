@@ -127,8 +127,7 @@ export default function SignalsPage() {
           </thead>
           <tbody>
             {filtered.map((r) => {
-              const actionable =
-                (r.signal === "BUY" || r.signal === "SELL") &&
+              const hasLevels =
                 r.entryLow != null &&
                 r.targetPrice != null &&
                 r.stopLoss != null;
@@ -160,15 +159,15 @@ export default function SignalsPage() {
                     {r.timeframe || (investMode === "long" ? "30d" : "1h")}
                   </td>
                   <td className="px-3 py-2">
-                    {actionable
+                    {hasLevels
                       ? `${formatPrice(r.entryLow)}–${formatPrice(r.entryHigh)}`
                       : "—"}
                   </td>
                   <td className="px-3 py-2">
-                    {actionable ? formatPrice(r.targetPrice) : "—"}
+                    {hasLevels ? formatPrice(r.targetPrice) : "—"}
                   </td>
                   <td className="px-3 py-2">
-                    {actionable ? formatPrice(r.stopLoss) : "—"}
+                    {hasLevels ? formatPrice(r.stopLoss) : "—"}
                   </td>
                   <td className="px-3 py-2">
                     {(r.confidence * 100).toFixed(0)}%

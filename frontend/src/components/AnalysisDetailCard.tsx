@@ -147,41 +147,61 @@ export function AnalysisDetailCard({
       </div>
 
       <div>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-          Suggested trade setup (open / close)
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
+            Opening &amp; closing prices
+          </div>
+          {prediction.entryLow != null && prediction.targetPrice != null ? (
+            <span
+              className={cn(
+                "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                prediction.setupConfirmed
+                  ? "border-[rgba(34,197,94,0.35)] bg-[rgba(34,197,94,0.12)] text-[var(--buy)]"
+                  : "border-[rgba(240,180,41,0.35)] bg-[rgba(240,180,41,0.1)] text-[var(--warning)]"
+              )}
+            >
+              {prediction.setupConfirmed
+                ? "Confirmed setup"
+                : `Provisional ${prediction.setupSide || "bias"}`}
+            </span>
+          ) : null}
         </div>
-        {prediction.signal === "BUY" || prediction.signal === "SELL" ? (
-          prediction.entryLow != null &&
-          prediction.targetPrice != null &&
-          prediction.stopLoss != null ? (
+        {prediction.entryLow != null &&
+        prediction.targetPrice != null &&
+        prediction.stopLoss != null ? (
+          <>
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <SetupCell label="Entry (open)" value={entryLabel(prediction)} />
+              <SetupCell
+                label="Opening (entry zone)"
+                value={entryLabel(prediction)}
+              />
               <SetupCell
                 label="Stop Loss"
                 value={formatPrice(prediction.stopLoss)}
                 tone="sell"
               />
               <SetupCell
-                label="Target 1 (close)"
+                label="Closing target 1"
                 value={formatPrice(prediction.targetPrice)}
                 tone="buy"
               />
               <SetupCell
-                label="Target 2"
+                label="Closing target 2"
                 value={formatPrice(prediction.target2 ?? null)}
                 tone={prediction.target2 != null ? "buy" : undefined}
               />
             </div>
-          ) : (
-            <p className="rounded-lg border border-[rgba(240,180,41,0.35)] bg-[rgba(240,180,41,0.08)] px-3 py-2 text-xs text-[var(--warning)]">
-              Signal is directional but engines have not fully agreed — no
-              entry/exit levels issued yet.
-            </p>
-          )
+            {!prediction.setupConfirmed && (
+              <p className="mt-2 text-[11px] text-[var(--warning)]">
+                Engines have not fully agreed on BUY/SELL yet. These open/close
+                levels follow the current {prediction.setupSide || "market"} bias
+                — use as a watch plan, not a confirmed trade.
+              </p>
+            )}
+          </>
         ) : (
           <p className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)]">
-            HOLD / WAIT — no suggested open or close. Check again when both AI
-            engines agree on BUY or SELL.
+            Not enough candle history to suggest opening and closing prices yet.
           </p>
         )}
       </div>

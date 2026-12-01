@@ -14,6 +14,7 @@ import { cn, formatPct, formatPrice } from "@/lib/utils";
 import type { InvestMode } from "@/lib/chartHorizon";
 import { AnalysisDetailCard } from "@/components/AnalysisDetailCard";
 import { OpportunityCard } from "@/components/OpportunityCard";
+import { PairSearchSelect } from "@/components/PairSearchSelect";
 
 function AnalysisInner() {
   const params = useSearchParams();
@@ -227,12 +228,11 @@ function AnalysisInner() {
             Long-term
           </button>
         </div>
-        <input
+        <PairSearchSelect
+          tickers={tickers}
           value={pair}
-          onChange={(e) => setPair(e.target.value.toUpperCase())}
-          onBlur={() => void loadInsight(pair)}
-          className="w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-sm sm:max-w-xs"
-          placeholder="Pair e.g. B-BTC_USDT"
+          onSelect={openPair}
+          className="w-full sm:w-auto sm:min-w-[280px] sm:flex-1 sm:max-w-md"
         />
         <select
           value={timeframe}

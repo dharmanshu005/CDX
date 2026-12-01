@@ -67,7 +67,13 @@ export function localPredict(input: {
           ? "SELL"
           : "HOLD";
   const atrProxy = price * 0.015;
-  const actionable = signal === "BUY" || signal === "SELL";
+  const insufficient = input.candles.length < 50;
+  const setupSide =
+    signal === "BUY" || signal === "SELL"
+      ? signal
+      : trend === "Bearish" || bearishProbability > bullishProbability
+        ? "SELL"
+        : "BUY";
   const longScale =
     input.timeframe === "30d" || input.timeframe === "90d"
       ? 2.8
@@ -75,6 +81,7 @@ export function localPredict(input: {
         ? 1.6
         : 1;
   const a = atrProxy * longScale;
+  const bearishSetup = setupSide === "SELL";
 
   return {
     symbol: input.symbol,
@@ -83,24 +90,24 @@ export function localPredict(input: {
     timeframe: input.timeframe,
     signal,
     trend,
-    entryLow: actionable ? price - 0.25 * a : null,
-    entryHigh: actionable ? price + 0.15 * a : null,
-    targetPrice: !actionable
+    entryLow: insufficient ? null : price - 0.25 * a,
+    entryHigh: insufficient ? null : price + 0.15 * a,
+    targetPrice: insufficient
       ? null
-      : trend === "Bearish"
+      : bearishSetup
         ? price - 2 * a
         : price + 2 * a,
-    target2: !actionable
+    target2: insufficient
       ? null
-      : trend === "Bearish"
+      : bearishSetup
         ? price - 3.2 * a
         : price + 3.2 * a,
-    stopLoss: !actionable
+    stopLoss: insufficient
       ? null
-      : trend === "Bearish"
+      : bearishSetup
         ? price + 1.5 * a
         : price - 1.5 * a,
-    confidence: input.candles.length < 50 ? 0.3 : 0.55,
+    confidence: insufficient ? 0.3 : 0.55,
     risk: "Medium",
     bullishProbability,
     bearishProbability,
@@ -136,9 +143,11 @@ export function localPredict(input: {
     supportingPredictions: [],
     enginesAgree: false,
     agreement: "single" as const,
+    setupConfirmed: !insufficient && (signal === "BUY" || signal === "SELL"),
+    setupSide: insufficient ? null : setupSide,
     modelVersion: "local-fallback-v0",
     timestamp: new Date().toISOString(),
-    dataQuality: input.candles.length < 50 ? "insufficient" : "ok",
+    dataQuality: insufficient ? "insufficient" : "ok",
   };
 }
 
@@ -199,7 +208,18 @@ export function localPredictConsensus(input: {
     "Local Node fallback (Python AI service unavailable).",
   ];
 
-  const actionable = agree && (signal === "BUY" || signal === "SELL");
+  const setupConfirmed = agree && (signal === "BUY" || signal === "SELL");
+  const setupSide =
+    signal === "BUY" || signal === "SELL"
+      ? signal
+      : long.signal === "BUY" || long.signal === "SELL"
+        ? long.signal
+        : short.signal === "BUY" || short.signal === "SELL"
+          ? short.signal
+          : avgBull >= avgBear
+            ? "BUY"
+            : "SELL";
+
   return {
     ...long,
     signal,
@@ -211,11 +231,14 @@ export function localPredictConsensus(input: {
     confidence,
     bullishProbability: avgBull,
     bearishProbability: avgBear,
-    targetPrice: actionable ? long.targetPrice : null,
-    target2: actionable ? long.target2 : null,
-    stopLoss: actionable ? long.stopLoss : null,
-    entryLow: actionable ? long.entryLow : null,
-    entryHigh: actionable ? long.entryHigh : null,
+    // Always keep open/close from long-window levels (localPredict always fills them)
+    targetPrice: long.targetPrice,
+    target2: long.target2,
+    stopLoss: long.stopLoss,
+    entryLow: long.entryLow,
+    entryHigh: long.entryHigh,
+    setupConfirmed,
+    setupSide,
     reasoning: rationale.join(" "),
     rationale,
     supportingPredictions: [

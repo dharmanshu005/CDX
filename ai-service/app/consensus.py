@@ -136,6 +136,17 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
         else "insufficient"
     )
 
+    # Side used for open/close levels (always show when data is ok)
+    if final_signal in ("BUY", "SELL"):
+        setup_side = final_signal
+    elif long_eng["signal"] in ("BUY", "SELL"):
+        setup_side = long_eng["signal"]
+    elif short_eng["signal"] in ("BUY", "SELL"):
+        setup_side = short_eng["signal"]
+    else:
+        setup_side = "BUY" if avg_bull >= avg_bear else "SELL"
+    setup_confirmed = bool(agree and final_signal in ("BUY", "SELL"))
+
     if quality == "insufficient":
         final_signal = "WAIT"
         conf = min(conf, 0.35)
@@ -146,35 +157,28 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
             "target2": None,
             "stopLoss": None,
         }
+        setup_confirmed = False
+        setup_side = None
         rationale = [
             "Insufficient candle history for a reliable 1Y consensus.",
-            "Need more daily bars before issuing BUY/SELL levels.",
+            "Need more daily bars before issuing open/close levels.",
         ]
     else:
         levels = levels_from_atr(
             req.current_price,
-            final_signal if agree else "HOLD",
+            setup_side,
             indicators.atr14,
             indicators.support,
             indicators.resistance,
             timeframe=req.timeframe,
         )
-        # Only issue open/close levels when both engines agree on BUY/SELL
-        if not agree or final_signal not in ("BUY", "SELL"):
-            levels = {
-                "entryLow": None,
-                "entryHigh": None,
-                "targetPrice": None,
-                "target2": None,
-                "stopLoss": None,
-            }
         rationale = [
             f"Long-term (1Y daily): {long_eng['signal']} · conf {(long_eng['confidence']*100):.0f}% · {long_eng['trend']}.",
             f"Short-term timing: {short_eng['signal']} · conf {(short_eng['confidence']*100):.0f}% · {short_eng['trend']}.",
             (
-                "Both engines agree — higher-confidence directional call."
-                if agree
-                else "Engines disagree — no forced BUY/SELL; waiting for confirmation."
+                f"Both engines agree on {final_signal} — confirmed open/close setup."
+                if setup_confirmed
+                else f"Provisional open/close for {setup_side} bias — wait for engines to agree before treating as a full trade call."
             ),
         ]
         rationale.extend(
@@ -254,6 +258,8 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
         supportingPredictions=supporting,
         enginesAgree=agree,
         agreement=agreement,  # type: ignore[arg-type]
+        setupConfirmed=setup_confirmed,
+        setupSide=setup_side,  # type: ignore[arg-type]
         modelVersion=f"{settings.model_version}+consensus-1y",
         timestamp=datetime.now(timezone.utc).isoformat(),
         dataQuality=quality,  # type: ignore[arg-type]
