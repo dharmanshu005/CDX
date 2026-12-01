@@ -156,17 +156,6 @@ def rule_based_signal(
     return "HOLD", conf * 0.8, risk
 
 
-def _level_scale(timeframe: str) -> float:
-    """Widen targets/stops for longer investing horizons."""
-    if timeframe in ("30d", "90d"):
-        return 2.8
-    if timeframe in ("7d", "24h"):
-        return 1.6
-    if timeframe == "4h":
-        return 1.25
-    return 1.0
-
-
 def levels_from_atr(
     price: float,
     signal: str,
@@ -175,23 +164,60 @@ def levels_from_atr(
     resistance: float | None,
     timeframe: str = "1h",
 ) -> dict[str, float | None]:
-    """Always return open/close style levels. Neutral → mild BUY-side watch zone."""
-    a = (atr or price * 0.015) * _level_scale(timeframe)
+    """
+    Open/close levels sized for a minimum ~20% profit goal.
+
+    Example: invest 5000 → target close ≈ 6000 (+20%), not tiny 1–5% ATR moves.
+    Entry stays near current price; stop uses a fixed risk % (default 10%).
+    S/R only nudges entry band slightly — never shrinks the profit target below goal.
+    """
+    from .config import settings
+
+    if price <= 0:
+        return {
+            "entryLow": None,
+            "entryHigh": None,
+            "targetPrice": None,
+            "target2": None,
+            "stopLoss": None,
+        }
+
+    profit = max(0.05, float(settings.target_profit_pct or 0.20))
+    profit2 = max(profit, float(settings.target_profit_pct_2 or 0.30))
+    stop_pct = max(0.03, min(0.25, float(settings.stop_loss_pct or 0.10)))
+    # Small entry band (~1% of price, or a fraction of ATR)
+    band = max((atr or price * 0.01) * 0.35, price * 0.005)
+
     direction = signal if signal in ("BUY", "SELL") else "BUY"
     if direction == "BUY":
-        t1 = resistance if resistance and resistance > price else price + 2 * a
+        t1 = price * (1 + profit)
+        t2 = price * (1 + profit2)
+        # Never take a closer resistance as primary close — keep ≥20% goal
+        if resistance and resistance > t1:
+            t2 = max(t2, resistance)
+        stop = price * (1 - stop_pct)
+        if support and support < price:
+            # Prefer structural support only if it is not looser than our risk cap
+            stop = max(stop, support)
         return {
-            "entryLow": price - 0.25 * a,
-            "entryHigh": price + 0.15 * a,
+            "entryLow": price - band,
+            "entryHigh": price + band * 0.6,
             "targetPrice": t1,
-            "target2": max(t1, price) + 1.2 * a,
-            "stopLoss": (support if support and support < price else price - 1.5 * a),
+            "target2": t2,
+            "stopLoss": stop,
         }
-    t1 = support if support and support < price else price - 2 * a
+
+    t1 = price * (1 - profit)
+    t2 = price * (1 - profit2)
+    if support and support < t1:
+        t2 = min(t2, support)
+    stop = price * (1 + stop_pct)
+    if resistance and resistance > price:
+        stop = min(stop, resistance)
     return {
-        "entryLow": price - 0.15 * a,
-        "entryHigh": price + 0.25 * a,
+        "entryLow": price - band * 0.6,
+        "entryHigh": price + band,
         "targetPrice": t1,
-        "target2": min(t1, price) - 1.2 * a,
-        "stopLoss": (resistance if resistance and resistance > price else price + 1.5 * a),
+        "target2": t2,
+        "stopLoss": stop,
     }

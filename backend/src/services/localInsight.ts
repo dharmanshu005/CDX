@@ -74,13 +74,11 @@ export function localPredict(input: {
       : trend === "Bearish" || bearishProbability > bullishProbability
         ? "SELL"
         : "BUY";
-  const longScale =
-    input.timeframe === "30d" || input.timeframe === "90d"
-      ? 2.8
-      : input.timeframe === "7d" || input.timeframe === "24h"
-        ? 1.6
-        : 1;
-  const a = atrProxy * longScale;
+  // Minimum ~20% profit closing target (5000 → ~6000), 10% stop
+  const profit = 0.2;
+  const profit2 = 0.3;
+  const stopPct = 0.1;
+  const band = Math.max(atrProxy * 0.35, price * 0.005);
   const bearishSetup = setupSide === "SELL";
 
   return {
@@ -90,23 +88,23 @@ export function localPredict(input: {
     timeframe: input.timeframe,
     signal,
     trend,
-    entryLow: insufficient ? null : price - 0.25 * a,
-    entryHigh: insufficient ? null : price + 0.15 * a,
+    entryLow: insufficient ? null : price - band,
+    entryHigh: insufficient ? null : price + band * 0.6,
     targetPrice: insufficient
       ? null
       : bearishSetup
-        ? price - 2 * a
-        : price + 2 * a,
+        ? price * (1 - profit)
+        : price * (1 + profit),
     target2: insufficient
       ? null
       : bearishSetup
-        ? price - 3.2 * a
-        : price + 3.2 * a,
+        ? price * (1 - profit2)
+        : price * (1 + profit2),
     stopLoss: insufficient
       ? null
       : bearishSetup
-        ? price + 1.5 * a
-        : price - 1.5 * a,
+        ? price * (1 + stopPct)
+        : price * (1 - stopPct),
     confidence: insufficient ? 0.3 : 0.55,
     risk: "Medium" as const,
     bullishProbability,

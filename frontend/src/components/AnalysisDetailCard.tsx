@@ -155,7 +155,7 @@ export function AnalysisDetailCard({
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Opening &amp; closing prices
+            Opening &amp; closing prices (~20% profit goal)
           </div>
           {prediction.entryLow != null && prediction.targetPrice != null ? (
             <span
@@ -187,23 +187,23 @@ export function AnalysisDetailCard({
                 tone="sell"
               />
               <SetupCell
-                label="Closing target 1"
+                label="Closing target 1 (~20%)"
                 value={formatPrice(prediction.targetPrice)}
                 tone="buy"
               />
               <SetupCell
-                label="Closing target 2"
+                label="Closing target 2 (~30%)"
                 value={formatPrice(prediction.target2 ?? null)}
                 tone={prediction.target2 != null ? "buy" : undefined}
               />
             </div>
-            {!prediction.setupConfirmed && (
-              <p className="mt-2 text-[11px] text-[var(--warning)]">
-                Engines have not fully agreed on BUY/SELL yet. These open/close
-                levels follow the current {prediction.setupSide || "market"} bias
-                — use as a watch plan, not a confirmed trade.
-              </p>
-            )}
+            <p className="mt-2 text-[11px] text-[var(--muted)]">
+              Targets are sized for about 20% profit on the position (example:
+              invest ₹5,000 → aim ~₹6,000 at target 1). Stop is about 10% risk.
+              {!prediction.setupConfirmed
+                ? ` Levels follow ${prediction.setupSide || "market"} bias until engines fully agree.`
+                : ""}
+            </p>
           </>
         ) : (
           <p className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)]">
