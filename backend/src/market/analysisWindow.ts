@@ -138,3 +138,37 @@ export function buildConsensusAnalysisWindow(opts: {
     },
   };
 }
+
+/** Short-term multi-TF window: 1m + 5m + 15m + 30m + 1h combined. */
+export function buildShortStackAnalysisWindow(opts: {
+  series: Array<{ interval: string; candles: Array<{ time: number }> }>;
+}) {
+  const parts = opts.series.map((s) => {
+    const span = spanFromCandles(s.candles, s.interval);
+    return {
+      interval: s.interval,
+      candleCount: span.count,
+      lookbackLabel: `${span.count}× ${s.interval}`,
+      lookbackStart: span.startIso,
+      lookbackEnd: span.endIso,
+      spanMs: span.spanMs,
+    };
+  });
+  const totalBars = parts.reduce((n, p) => n + p.candleCount, 0);
+  const first = parts[0];
+  const last = parts[parts.length - 1] || first;
+  const lookbackLabel = parts.map((p) => p.lookbackLabel).join(" + ");
+
+  return {
+    horizon: "1h",
+    horizonLabel: "Short-term combined (1m–1h)",
+    candleInterval: "1m+5m+15m+30m+1h",
+    candleCount: totalBars,
+    lookbackLabel,
+    lookbackStart: first?.lookbackStart || new Date().toISOString(),
+    lookbackEnd: last?.lookbackEnd || new Date().toISOString(),
+    summary: `Short-term multi-timeframe stack. Analyzed ${lookbackLabel}. Combined vote decides BUY/SELL with opening and closing levels.`,
+    mode: "short_stack" as const,
+    stack: parts,
+  };
+}

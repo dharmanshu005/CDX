@@ -70,11 +70,12 @@ export interface AnalysisWindow {
   lookbackStart: string;
   lookbackEnd: string;
   summary: string;
-  mode?: "single" | "consensus";
+  mode?: "single" | "consensus" | "short_stack";
   investMode?: "short" | "long";
   investModeLabel?: string;
   longTerm?: AnalysisWindowSlice;
   shortTerm?: AnalysisWindowSlice;
+  stack?: AnalysisWindowSlice[];
 }
 
 export interface SupportingPrediction {

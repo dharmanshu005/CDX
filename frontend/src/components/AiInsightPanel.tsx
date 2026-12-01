@@ -82,11 +82,17 @@ export function AiInsightPanel({
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Two supporting AI predictions
+                  {supporting.length > 2
+                    ? "Multi-timeframe AI predictions"
+                    : "Two supporting AI predictions"}
                 </div>
                 <AgreementBadge agree={agree} agreement={agreement} />
               </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div
+                className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
+                  supporting.length >= 5 ? "lg:grid-cols-5" : ""
+                }`}
+              >
                 {supporting.map((eng) => (
                   <EngineCard key={eng.name} eng={eng} />
                 ))}

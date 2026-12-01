@@ -101,12 +101,12 @@ function AnalysisInner() {
   }, [investMode]);
 
   useEffect(() => {
-    // Keep timeframe aligned with investing mode defaults
+    // Short mode always uses combined 1m–1h stack (horizon label 1h)
     setTimeframe((prev) => {
       if (investMode === "long") {
         return prev === "7d" || prev === "30d" ? prev : "30d";
       }
-      return ["15m", "1h", "4h", "24h"].includes(prev) ? prev : "1h";
+      return "1h";
     });
   }, [investMode]);
 
@@ -234,25 +234,20 @@ function AnalysisInner() {
           onSelect={openPair}
           className="w-full sm:w-auto sm:min-w-[280px] sm:flex-1 sm:max-w-md"
         />
-        <select
-          value={timeframe}
-          onChange={(e) => setTimeframe(e.target.value)}
-          className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-sm sm:w-auto"
-        >
-          {investMode === "long" ? (
-            <>
-              <option value="7d">~1 week</option>
-              <option value="30d">~1 month</option>
-            </>
-          ) : (
-            <>
-              <option value="15m">15m</option>
-              <option value="1h">1h</option>
-              <option value="4h">4h</option>
-              <option value="24h">24h</option>
-            </>
-          )}
-        </select>
+        {investMode === "short" ? (
+          <div className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--muted)]">
+            Combined <span className="text-[var(--text)]">1m · 5m · 15m · 30m · 1h</span>
+          </div>
+        ) : (
+          <select
+            value={timeframe}
+            onChange={(e) => setTimeframe(e.target.value)}
+            className="w-full rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-sm sm:w-auto"
+          >
+            <option value="7d">~1 week</option>
+            <option value="30d">~1 month</option>
+          </select>
+        )}
         <button
           type="button"
           onClick={() => {

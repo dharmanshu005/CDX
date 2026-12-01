@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import {
   buildConsensusAnalysisWindow,
+  buildShortStackAnalysisWindow,
   candleIntervalForHorizon,
 } from "../market/analysisWindow";
 import { marketService } from "../market/marketService";
@@ -32,6 +33,15 @@ const SHORT_CANDLE_LIMIT: Record<string, number> = {
   "30d": 200,
   "90d": 370,
 };
+
+/** Short-term combined stack intervals + bar counts. */
+const SHORT_STACK: Array<{ interval: string; limit: number }> = [
+  { interval: "1m", limit: 240 },
+  { interval: "5m", limit: 240 },
+  { interval: "15m", limit: 240 },
+  { interval: "30m", limit: 200 },
+  { interval: "1h", limit: 200 },
+];
 
 function resolveInvestTimeframe(
   rawTf: string,
@@ -86,17 +96,59 @@ async function persistPrediction(raw: Record<string, unknown>) {
   });
 }
 
-/** Load ~1Y daily + timing candles, then dual-engine consensus. */
+/** Short = multi-TF 1m–1h stack; Long = 1Y dual consensus. */
 async function runConsensusPrediction(
   pair: string,
   timeframe: string,
   investMode: "short" | "long" = "short"
 ) {
-  const resolvedTf = resolveInvestTimeframe(timeframe, investMode);
+  const resolvedTf =
+    investMode === "short"
+      ? "1h"
+      : resolveInvestTimeframe(timeframe, investMode);
+  const ticker = await marketService.getTicker(pair);
+  const symbol =
+    ticker?.symbol || pair.split("-").pop()?.split("_")[0] || pair;
+
+  if (investMode === "short") {
+    const fetched = await Promise.all(
+      SHORT_STACK.map(async (s) => {
+        const { candles } = await marketService.getCandles(
+          pair,
+          s.interval,
+          s.limit
+        );
+        return { interval: s.interval, candles };
+      })
+    );
+    const currentPrice =
+      ticker?.lastPrice ||
+      fetched.find((f) => f.candles.length)?.candles.at(-1)?.close ||
+      0;
+
+    const analysisWindow = {
+      ...buildShortStackAnalysisWindow({ series: fetched }),
+      investMode,
+      investModeLabel: "Short-term trade",
+    };
+
+    const prediction = await aiClient.predictConsensus({
+      symbol,
+      pair,
+      timeframe: "1h",
+      mode: "short",
+      current_price: currentPrice,
+      candles_long: [],
+      candles_short: fetched.find((f) => f.interval === "1h")?.candles || [],
+      short_interval: "1h",
+      interval_series: fetched,
+    });
+
+    return { symbol, prediction, analysisWindow, timeframe: "1h" };
+  }
+
   const shortInterval = candleIntervalForHorizon(resolvedTf);
   const shortLimit = SHORT_CANDLE_LIMIT[resolvedTf] || 300;
-  const ticker = await marketService.getTicker(pair);
-
   const [longRes, shortRes] = await Promise.all([
     marketService.getCandles(pair, "1Y", 370),
     marketService.getCandles(pair, shortInterval, shortLimit),
@@ -104,8 +156,6 @@ async function runConsensusPrediction(
 
   const candlesLong = longRes.candles;
   const candlesShort = shortRes.candles;
-  const symbol =
-    ticker?.symbol || pair.split("-").pop()?.split("_")[0] || pair;
   const currentPrice =
     ticker?.lastPrice ||
     candlesShort.at(-1)?.close ||
@@ -120,14 +170,14 @@ async function runConsensusPrediction(
       shortCandles: candlesShort,
     }),
     investMode,
-    investModeLabel:
-      investMode === "long" ? "Long-term invest" : "Short-term trade",
+    investModeLabel: "Long-term invest",
   };
 
   const prediction = await aiClient.predictConsensus({
     symbol,
     pair,
     timeframe: resolvedTf,
+    mode: "long",
     current_price: currentPrice,
     candles_long: candlesLong,
     candles_short: candlesShort,

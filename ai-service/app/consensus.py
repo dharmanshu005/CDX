@@ -10,11 +10,15 @@ from .pipeline import _quality
 from .schemas import (
     Candle,
     ConsensusRequest,
+    IntervalCandles,
     PredictionOut,
     SupportingPrediction,
     TechnicalIndicators,
 )
 from .ta_engine import compute_indicators, levels_from_atr, rule_based_signal
+
+# Short-term stack: combine these intervals into one prediction
+SHORT_STACK = ("1m", "5m", "15m", "30m", "1h")
 
 
 def _engine_predict(
@@ -55,101 +59,116 @@ def _engine_predict(
     }
 
 
-def _agree(a: str, b: str) -> bool:
-    return a in ("BUY", "SELL") and a == b
+def _model_tf(interval: str) -> str:
+    if interval in ("1m", "5m", "15m"):
+        return "15m"
+    if interval in ("30m", "1h"):
+        return "1h"
+    if interval == "4h":
+        return "4h"
+    return "24h"
 
 
-def predict_consensus(req: ConsensusRequest) -> PredictionOut:
-    """
-    Two-engine consensus:
-    1) Long-term — ~1 year of daily candles (structure)
-    2) Short-term — recent momentum candles (timing)
-    Final BUY/SELL only when both agree; otherwise HOLD/WAIT.
-    """
-    long_tf = "24h"
-    # Map investing horizons onto trained / heuristic model keys
-    if req.timeframe in ("15m", "1h", "4h", "24h"):
-        short_tf = req.timeframe
-    elif req.timeframe in ("7d", "30d", "90d"):
-        short_tf = "24h"  # daily timing bars → use daily directional model
-    else:
-        short_tf = "1h"
-
-    long_eng = _engine_predict(
-        name="long_term_1y",
-        label="1Y structure (daily)",
-        candles=req.candles_long,
-        current_price=req.current_price,
-        timeframe=long_tf,
-    )
-    short_eng = _engine_predict(
-        name="short_term",
-        label=f"Short-term timing ({req.short_interval or short_tf})",
-        candles=req.candles_short or req.candles_long,
-        current_price=req.current_price,
-        timeframe=short_tf,
+def _to_supporting(eng: dict[str, Any]) -> SupportingPrediction:
+    return SupportingPrediction(
+        name=eng["name"],
+        label=eng["label"],
+        signal=eng["signal"],
+        trend=eng["trend"],
+        confidence=eng["confidence"],
+        bullishProbability=eng["bullishProbability"],
+        bearishProbability=eng["bearishProbability"],
+        candleCount=eng["candleCount"],
+        dataQuality=eng["dataQuality"],
     )
 
-    agree = _agree(long_eng["signal"], short_eng["signal"])
-    avg_bull = (long_eng["bullishProbability"] + short_eng["bullishProbability"]) / 2
-    avg_bear = (long_eng["bearishProbability"] + short_eng["bearishProbability"]) / 2
 
-    if agree:
-        final_signal = long_eng["signal"]
+def _combine_engines(
+    *,
+    engines: list[dict[str, Any]],
+    current_price: float,
+    timeframe: str,
+    symbol: str,
+    pair: str,
+    model_tag: str,
+) -> PredictionOut:
+    usable = [e for e in engines if e["dataQuality"] != "insufficient"]
+    pool = usable or engines
+
+    avg_bull = sum(e["bullishProbability"] for e in pool) / max(len(pool), 1)
+    avg_bear = sum(e["bearishProbability"] for e in pool) / max(len(pool), 1)
+
+    buy_votes = [e for e in usable if e["signal"] == "BUY"]
+    sell_votes = [e for e in usable if e["signal"] == "SELL"]
+    n = max(len(usable), 1)
+    # 2 engines → both must match; 5-stack → need ≥3 (≈60%)
+    need = 2 if n <= 2 else max(3, int(0.6 * n + 0.999))
+
+    # Majority among usable intervals
+    if len(buy_votes) >= need and len(buy_votes) > len(sell_votes):
+        final_signal = "BUY"
+        agree = True
         conf = min(
             0.95,
-            (long_eng["confidence"] + short_eng["confidence"]) / 2 + 0.12,
+            sum(e["confidence"] for e in buy_votes) / len(buy_votes) + 0.08,
         )
-        trend = long_eng["trend"]
-        risk = (
-            "Low"
-            if long_eng["risk"] == "Low" and short_eng["risk"] == "Low"
-            else short_eng["risk"]
+        trend = "Bullish"
+        agreement = "agree"
+    elif len(sell_votes) >= need and len(sell_votes) > len(buy_votes):
+        final_signal = "SELL"
+        agree = True
+        conf = min(
+            0.95,
+            sum(e["confidence"] for e in sell_votes) / len(sell_votes) + 0.08,
         )
+        trend = "Bearish"
         agreement = "agree"
     else:
-        # Disagreement → no forced trade
+        agree = False
+        agreement = "disagree"
         if abs(avg_bull - avg_bear) < 0.08:
             final_signal = "WAIT"
         else:
             final_signal = "HOLD"
         conf = max(
             0.35,
-            min(long_eng["confidence"], short_eng["confidence"]) * 0.75,
+            min(e["confidence"] for e in pool) * 0.8 if pool else 0.35,
         )
-        trend = (
-            long_eng["trend"]
-            if long_eng["trend"] == short_eng["trend"]
-            else "Neutral"
-        )
-        risk = "Medium" if long_eng["risk"] != "High" else "High"
-        agreement = "disagree"
+        trends = {e["trend"] for e in pool}
+        trend = next(iter(trends)) if len(trends) == 1 else "Neutral"
 
-    # Prefer long-term indicators for levels (1Y support/resistance)
-    indicators: TechnicalIndicators = long_eng["indicators"]
-    if long_eng["dataQuality"] == "insufficient" and short_eng["dataQuality"] != "insufficient":
-        indicators = short_eng["indicators"]
+    risks = [e["risk"] for e in pool]
+    risk = "High" if "High" in risks else "Medium" if "Medium" in risks else "Low"
 
-    quality = (
-        "ok"
-        if long_eng["dataQuality"] == "ok" or short_eng["dataQuality"] == "ok"
-        else "insufficient"
+    # Prefer 1h / 15m indicators for levels (more stable than 1m)
+    preferred = None
+    for name in ("tf_1h", "tf_15m", "tf_30m", "tf_5m", "tf_1m"):
+        hit = next((e for e in engines if e["name"] == name and e["dataQuality"] == "ok"), None)
+        if hit:
+            preferred = hit
+            break
+    if preferred is None:
+        preferred = next((e for e in usable), engines[0] if engines else None)
+
+    indicators: TechnicalIndicators = (
+        preferred["indicators"] if preferred else TechnicalIndicators()
     )
 
-    # Side used for open/close levels (always show when data is ok)
+    quality = "ok" if usable else "insufficient"
+
     if final_signal in ("BUY", "SELL"):
         setup_side = final_signal
-    elif long_eng["signal"] in ("BUY", "SELL"):
-        setup_side = long_eng["signal"]
-    elif short_eng["signal"] in ("BUY", "SELL"):
-        setup_side = short_eng["signal"]
+    elif len(buy_votes) > len(sell_votes):
+        setup_side = "BUY"
+    elif len(sell_votes) > len(buy_votes):
+        setup_side = "SELL"
     else:
         setup_side = "BUY" if avg_bull >= avg_bear else "SELL"
     setup_confirmed = bool(agree and final_signal in ("BUY", "SELL"))
 
     if quality == "insufficient":
         final_signal = "WAIT"
-        conf = min(conf, 0.35)
+        conf = min(float(conf), 0.35)
         levels = {
             "entryLow": None,
             "entryHigh": None,
@@ -158,28 +177,32 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
             "stopLoss": None,
         }
         setup_confirmed = False
-        setup_side = None
+        setup_side_out = None
         rationale = [
-            "Insufficient candle history for a reliable 1Y consensus.",
-            "Need more daily bars before issuing open/close levels.",
+            "Insufficient candle history across short intervals.",
+            "Need more bars on 1m–1h before issuing open/close levels.",
         ]
     else:
+        setup_side_out = setup_side
         levels = levels_from_atr(
-            req.current_price,
+            current_price,
             setup_side,
             indicators.atr14,
             indicators.support,
             indicators.resistance,
-            timeframe=req.timeframe,
+            timeframe=timeframe,
+        )
+        vote_line = ", ".join(
+            f"{e['label']}: {e['signal']}" for e in engines
         )
         rationale = [
-            f"Long-term (1Y daily): {long_eng['signal']} · conf {(long_eng['confidence']*100):.0f}% · {long_eng['trend']}.",
-            f"Short-term timing: {short_eng['signal']} · conf {(short_eng['confidence']*100):.0f}% · {short_eng['trend']}.",
+            f"Short-term multi-TF stack ({len(engines)} intervals): {vote_line}.",
             (
-                f"Both engines agree on {final_signal} — confirmed open/close setup."
+                f"Majority agrees on {final_signal} — confirmed open/close setup."
                 if setup_confirmed
-                else f"Provisional open/close for {setup_side} bias — wait for engines to agree before treating as a full trade call."
+                else f"Combined bias {setup_side}; provisional open/close until majority agrees."
             ),
+            f"Votes BUY={len(buy_votes)} SELL={len(sell_votes)} of {len(usable)} usable intervals.",
         ]
         rationale.extend(
             build_rationale(
@@ -187,58 +210,30 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
                 final_signal,
                 avg_bull,
                 avg_bear,
-            )[:3]
+            )[:2]
         )
 
     reasoning = " ".join(rationale)
-    if not agree:
+    if not agree and quality == "ok":
         reasoning = build_reasoning(
             indicators.model_dump(), final_signal, avg_bull, avg_bear
         )
 
-    supporting = [
-        SupportingPrediction(
-            name=long_eng["name"],
-            label=long_eng["label"],
-            signal=long_eng["signal"],
-            trend=long_eng["trend"],
-            confidence=long_eng["confidence"],
-            bullishProbability=long_eng["bullishProbability"],
-            bearishProbability=long_eng["bearishProbability"],
-            candleCount=long_eng["candleCount"],
-            dataQuality=long_eng["dataQuality"],
-        ),
-        SupportingPrediction(
-            name=short_eng["name"],
-            label=short_eng["label"],
-            signal=short_eng["signal"],
-            trend=short_eng["trend"],
-            confidence=short_eng["confidence"],
-            bullishProbability=short_eng["bullishProbability"],
-            bearishProbability=short_eng["bearishProbability"],
-            candleCount=short_eng["candleCount"],
-            dataQuality=short_eng["dataQuality"],
-        ),
+    expected_vals = [
+        e["expectedReturn"]
+        for e in pool
+        if e.get("expectedReturn") is not None
     ]
-
-    expected = None
-    if long_eng.get("expectedReturn") is not None or short_eng.get("expectedReturn") is not None:
-        vals = [
-            v
-            for v in (long_eng.get("expectedReturn"), short_eng.get("expectedReturn"))
-            if v is not None
-        ]
-        expected = sum(vals) / len(vals) if vals else None
-
+    expected = sum(expected_vals) / len(expected_vals) if expected_vals else None
     vol = None
-    if indicators.atr14 and req.current_price:
-        vol = indicators.atr14 / req.current_price
+    if indicators.atr14 and current_price:
+        vol = indicators.atr14 / current_price
 
     return PredictionOut(
-        symbol=req.symbol,
-        pair=req.pair,
-        currentPrice=req.current_price,
-        timeframe=req.timeframe,
+        symbol=symbol,
+        pair=pair,
+        currentPrice=current_price,
+        timeframe=timeframe,
         signal=final_signal,  # type: ignore[arg-type]
         trend=trend,  # type: ignore[arg-type]
         entryLow=levels["entryLow"],
@@ -255,12 +250,123 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
         indicators=indicators,
         reasoning=reasoning,
         rationale=rationale,
-        supportingPredictions=supporting,
+        supportingPredictions=[_to_supporting(e) for e in engines],
         enginesAgree=agree,
         agreement=agreement,  # type: ignore[arg-type]
         setupConfirmed=setup_confirmed,
-        setupSide=setup_side,  # type: ignore[arg-type]
-        modelVersion=f"{settings.model_version}+consensus-1y",
+        setupSide=setup_side_out,  # type: ignore[arg-type]
+        modelVersion=f"{settings.model_version}+{model_tag}",
         timestamp=datetime.now(timezone.utc).isoformat(),
         dataQuality=quality,  # type: ignore[arg-type]
+    )
+
+
+def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
+    """Combine 1m + 5m + 15m + 30m + 1h into one short-term prediction."""
+    engines: list[dict[str, Any]] = []
+
+    # Prefer explicit interval_series; fallback to short candles as 1h only
+    series = list(req.interval_series or [])
+    if not series and req.candles_short:
+        series = [
+            IntervalCandles(
+                interval=req.short_interval or "1h",
+                candles=req.candles_short,
+            )
+        ]
+
+    for item in series:
+        iv = item.interval
+        engines.append(
+            _engine_predict(
+                name=f"tf_{iv}",
+                label=f"{iv} chart",
+                candles=item.candles,
+                current_price=req.current_price,
+                timeframe=_model_tf(iv),
+            )
+        )
+
+    if not engines:
+        # Empty → WAIT
+        engines.append(
+            _engine_predict(
+                name="tf_1h",
+                label="1h chart",
+                candles=[],
+                current_price=req.current_price,
+                timeframe="1h",
+            )
+        )
+
+    return _combine_engines(
+        engines=engines,
+        current_price=req.current_price,
+        timeframe="1h",
+        symbol=req.symbol,
+        pair=req.pair,
+        model_tag="short-stack-1m-1h",
+    )
+
+
+def predict_long_dual(req: ConsensusRequest) -> PredictionOut:
+    """1Y daily structure + daily/longer timing confirmation."""
+    long_eng = _engine_predict(
+        name="long_term_1y",
+        label="1Y structure (daily)",
+        candles=req.candles_long,
+        current_price=req.current_price,
+        timeframe="24h",
+    )
+    short_eng = _engine_predict(
+        name="short_term",
+        label=f"Timing ({req.short_interval or '1d'})",
+        candles=req.candles_short or req.candles_long,
+        current_price=req.current_price,
+        timeframe="24h",
+    )
+    return _combine_engines(
+        engines=[long_eng, short_eng],
+        current_price=req.current_price,
+        timeframe=req.timeframe if req.timeframe in ("7d", "30d", "90d") else "30d",
+        symbol=req.symbol,
+        pair=req.pair,
+        model_tag="consensus-1y",
+    )
+
+
+def predict_consensus(req: ConsensusRequest) -> PredictionOut:
+    """
+    Short mode → multi-TF stack (1m, 5m, 15m, 30m, 1h).
+    Long mode → 1Y structure + timing confirmation.
+    Always returns opening/closing levels when data quality allows.
+    """
+    mode = (req.mode or "short").lower()
+    if mode == "long":
+        return predict_long_dual(req)
+    # Short: use interval_series when present
+    if req.interval_series:
+        return predict_short_stack(req)
+    # Backward compatible dual path using long+short candles
+    long_eng = _engine_predict(
+        name="long_term_1y",
+        label="1Y structure (daily)",
+        candles=req.candles_long,
+        current_price=req.current_price,
+        timeframe="24h",
+    )
+    short_eng = _engine_predict(
+        name="short_term",
+        label=f"Short-term timing ({req.short_interval or '1h'})",
+        candles=req.candles_short or req.candles_long,
+        current_price=req.current_price,
+        timeframe=_model_tf(req.short_interval or "1h"),
+    )
+    return _combine_engines(
+        engines=[long_eng, short_eng],
+        current_price=req.current_price,
+        timeframe=req.timeframe or "1h",
+        symbol=req.symbol,
+        pair=req.pair,
+        model_tag="consensus-legacy",
     )

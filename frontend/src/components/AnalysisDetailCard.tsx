@@ -93,7 +93,9 @@ export function AnalysisDetailCard({
         <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-              Two supporting AI predictions
+              {supporting.length > 2
+                ? "Multi-timeframe AI predictions (1m–1h)"
+                : "Two supporting AI predictions"}
             </div>
             {prediction.enginesAgree || prediction.agreement === "agree" ? (
               <span className="rounded-full border border-[rgba(34,197,94,0.35)] bg-[rgba(34,197,94,0.12)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--buy)]">
@@ -105,14 +107,18 @@ export function AnalysisDetailCard({
               </span>
             ) : null}
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div
+            className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
+              supporting.length >= 5 ? "lg:grid-cols-5" : ""
+            }`}
+          >
             {supporting.map((eng) => (
               <SupportingEngineCard key={eng.name} eng={eng} />
             ))}
           </div>
           <p className="mt-2 text-[11px] text-[var(--muted)]">
-            Final BUY/SELL is issued only when both engines agree. Otherwise the
-            consensus stays HOLD or WAIT for a clearer setup.
+            Combined vote across these charts decides BUY/SELL. Opening and
+            closing prices are always shown; confirmed when the majority agrees.
           </p>
         </div>
       )}

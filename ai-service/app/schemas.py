@@ -24,16 +24,24 @@ class PredictRequest(AnalyzeRequest):
     pass
 
 
+class IntervalCandles(BaseModel):
+    interval: str
+    candles: list[Candle] = Field(default_factory=list)
+
+
 class ConsensusRequest(BaseModel):
     symbol: str
     pair: str
     timeframe: str = "1h"
     current_price: float
-    # ~1 year daily candles for structure
-    candles_long: list[Candle]
-    # Recent shorter candles for timing confirmation
+    mode: Literal["short", "long"] = "short"
+    # ~1 year daily candles for structure (long mode)
+    candles_long: list[Candle] = Field(default_factory=list)
+    # Recent shorter candles for timing confirmation (legacy / long mode)
     candles_short: list[Candle] = Field(default_factory=list)
     short_interval: str = "1h"
+    # Short-term multi-TF stack: 1m, 5m, 15m, 30m, 1h
+    interval_series: list[IntervalCandles] = Field(default_factory=list)
 
 
 class SupportingPrediction(BaseModel):

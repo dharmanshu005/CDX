@@ -37,9 +37,11 @@ type ConsensusPayload = {
   pair: string;
   timeframe: string;
   current_price: number;
+  mode?: "short" | "long";
   candles_long: Candle[];
   candles_short: Candle[];
   short_interval: string;
+  interval_series?: Array<{ interval: string; candles: Candle[] }>;
 };
 
 export const aiClient = {
