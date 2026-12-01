@@ -257,15 +257,20 @@ router.get("/scanner", async (req, res) => {
     }
     const scanned = await aiClient.scan({ items, timeframe: scanTf });
     // Stamp investing horizon onto each row for the UI
-    const results = (scanned.results || []).map((r) => ({
-      ...r,
-      timeframe: scanTf,
-      investMode,
-      entryLow: r.entryLow ?? null,
-      entryHigh: r.entryHigh ?? null,
-      targetPrice: r.targetPrice ?? null,
-      stopLoss: r.stopLoss ?? null,
-    }));
+    const rawRows = (scanned.results || []) as Array<Record<string, unknown>>;
+    const results = rawRows.map((r) => {
+      const signal = String(r.signal || "WAIT");
+      return {
+        ...r,
+        signal,
+        timeframe: scanTf,
+        investMode,
+        entryLow: (r.entryLow as number | null | undefined) ?? null,
+        entryHigh: (r.entryHigh as number | null | undefined) ?? null,
+        targetPrice: (r.targetPrice as number | null | undefined) ?? null,
+        stopLoss: (r.stopLoss as number | null | undefined) ?? null,
+      };
+    });
     const buy = results.filter((r) => r.signal === "BUY").length;
     const sell = results.filter((r) => r.signal === "SELL").length;
     const wait = results.filter(

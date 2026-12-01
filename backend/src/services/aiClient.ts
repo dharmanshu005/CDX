@@ -87,7 +87,7 @@ export const aiClient = {
         payload
       );
     } catch {
-      const results = payload.items.map((item) => {
+      const results: Record<string, unknown>[] = payload.items.map((item) => {
         const pred = localPredict({
           symbol: item.symbol,
           pair: item.pair,
