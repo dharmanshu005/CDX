@@ -155,7 +155,7 @@ export function AnalysisDetailCard({
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Opening &amp; closing prices (~20% profit goal)
+            Opening &amp; closing (min 20% profit, no max)
           </div>
           {prediction.entryLow != null && prediction.targetPrice != null ? (
             <span
@@ -187,19 +187,20 @@ export function AnalysisDetailCard({
                 tone="sell"
               />
               <SetupCell
-                label="Closing target 1 (~20%)"
+                label="Closing target 1 (min 20%)"
                 value={formatPrice(prediction.targetPrice)}
                 tone="buy"
               />
               <SetupCell
-                label="Closing target 2 (~30%)"
+                label="Closing target 2 (can go higher)"
                 value={formatPrice(prediction.target2 ?? null)}
                 tone={prediction.target2 != null ? "buy" : undefined}
               />
             </div>
             <p className="mt-2 text-[11px] text-[var(--muted)]">
-              Targets are sized for about 20% profit on the position (example:
-              invest ₹5,000 → aim ~₹6,000 at target 1). Stop is about 10% risk.
+              Closing is at least ~20% profit (₹5,000 → ≥₹6,000). If the chart
+              shows a bigger move (ATR / resistance), targets go higher with no
+              upper limit. Stop is about 10% risk.
               {!prediction.setupConfirmed
                 ? ` Levels follow ${prediction.setupSide || "market"} bias until engines fully agree.`
                 : ""}

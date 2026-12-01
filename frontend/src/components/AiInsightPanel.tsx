@@ -124,7 +124,7 @@ export function AiInsightPanel({
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                  Opening &amp; closing (~20% profit goal)
+                  Opening &amp; closing (min 20%, no max)
                 </div>
                 <span
                   className={
@@ -144,12 +144,12 @@ export function AiInsightPanel({
                   value={`${formatPrice(prediction.entryLow)} – ${formatPrice(prediction.entryHigh)}`}
                 />
                 <Metric
-                  label="Close T1 (~20%)"
+                  label="Close T1 (min 20%)"
                   value={formatPrice(prediction.targetPrice)}
                   accent="positive"
                 />
                 <Metric
-                  label="Close T2 (~30%)"
+                  label="Close T2 (higher OK)"
                   value={formatPrice(prediction.target2 ?? null)}
                   accent="positive"
                 />
@@ -160,8 +160,8 @@ export function AiInsightPanel({
                 />
               </div>
               <p className="mt-2 text-[11px] text-[var(--muted)]">
-                Example: ₹5,000 in → target 1 aims ~₹6,000 (+20%). Analytical
-                only — not guaranteed profit.
+                Min ~20% profit (₹5,000 → ≥₹6,000). Chart can aim higher — no
+                max. Analytical only, not guaranteed.
               </p>
             </div>
           ) : (

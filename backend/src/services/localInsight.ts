@@ -74,12 +74,26 @@ export function localPredict(input: {
       : trend === "Bearish" || bearishProbability > bullishProbability
         ? "SELL"
         : "BUY";
-  // Minimum ~20% profit closing target (5000 → ~6000), 10% stop
-  const profit = 0.2;
-  const profit2 = 0.3;
+  // Min 20% profit floor; no max — ATR / S-R can push targets higher
+  const minProfit = 0.2;
   const stopPct = 0.1;
   const band = Math.max(atrProxy * 0.35, price * 0.005);
   const bearishSetup = setupSide === "SELL";
+  const atrT1 = atrProxy * 4;
+  const atrT2 = atrProxy * 7;
+  let target1: number | null = null;
+  let target2: number | null = null;
+  if (!insufficient) {
+    if (bearishSetup) {
+      const floor = price * (1 - minProfit);
+      target1 = Math.min(floor, price - atrT1, support ?? floor);
+      target2 = Math.min(target1 * 0.85, price - atrT2, support ?? target1);
+    } else {
+      const floor = price * (1 + minProfit);
+      target1 = Math.max(floor, price + atrT1, resistance ?? floor);
+      target2 = Math.max(target1 * 1.15, price + atrT2, resistance ?? target1);
+    }
+  }
 
   return {
     symbol: input.symbol,
@@ -90,16 +104,8 @@ export function localPredict(input: {
     trend,
     entryLow: insufficient ? null : price - band,
     entryHigh: insufficient ? null : price + band * 0.6,
-    targetPrice: insufficient
-      ? null
-      : bearishSetup
-        ? price * (1 - profit)
-        : price * (1 + profit),
-    target2: insufficient
-      ? null
-      : bearishSetup
-        ? price * (1 - profit2)
-        : price * (1 + profit2),
+    targetPrice: target1,
+    target2,
     stopLoss: insufficient
       ? null
       : bearishSetup

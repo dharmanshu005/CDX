@@ -165,11 +165,11 @@ def levels_from_atr(
     timeframe: str = "1h",
 ) -> dict[str, float | None]:
     """
-    Open/close levels sized for a minimum ~20% profit goal.
+    Open/close levels with a minimum ~20% profit floor and no maximum.
 
-    Example: invest 5000 → target close ≈ 6000 (+20%), not tiny 1–5% ATR moves.
-    Entry stays near current price; stop uses a fixed risk % (default 10%).
-    S/R only nudges entry band slightly — never shrinks the profit target below goal.
+    - Target 1 is at least +20% (BUY) / -20% (SELL), e.g. 5000 → ≥6000.
+    - If resistance / ATR structure implies a larger move, target goes higher (no cap).
+    - Target 2 extends further beyond target 1 when the chart allows.
     """
     from .config import settings
 
@@ -182,22 +182,38 @@ def levels_from_atr(
             "stopLoss": None,
         }
 
-    profit = max(0.05, float(settings.target_profit_pct or 0.20))
-    profit2 = max(profit, float(settings.target_profit_pct_2 or 0.30))
+    min_profit = max(0.05, float(settings.target_profit_pct or 0.20))
     stop_pct = max(0.03, min(0.25, float(settings.stop_loss_pct or 0.10)))
-    # Small entry band (~1% of price, or a fraction of ATR)
-    band = max((atr or price * 0.01) * 0.35, price * 0.005)
+    a = atr or price * 0.015
+    band = max(a * 0.35, price * 0.005)
+
+    # Horizon only stretches ATR extensions (never lowers the 20% floor)
+    atr_mult_t1 = 3.0
+    atr_mult_t2 = 5.0
+    if timeframe in ("7d", "24h", "4h"):
+        atr_mult_t1, atr_mult_t2 = 4.0, 7.0
+    if timeframe in ("30d", "90d"):
+        atr_mult_t1, atr_mult_t2 = 6.0, 10.0
 
     direction = signal if signal in ("BUY", "SELL") else "BUY"
     if direction == "BUY":
-        t1 = price * (1 + profit)
-        t2 = price * (1 + profit2)
-        # Never take a closer resistance as primary close — keep ≥20% goal
+        floor_t1 = price * (1 + min_profit)
+        atr_t1 = price + atr_mult_t1 * a
+        # Chart can push above 20% — no upper limit
+        candidates_t1 = [floor_t1, atr_t1]
+        if resistance and resistance > price:
+            candidates_t1.append(resistance)
+        t1 = max(candidates_t1)
+
+        atr_t2 = price + atr_mult_t2 * a
+        stretch = t1 * 1.25  # at least 25% beyond T1 price distance from entry path
+        candidates_t2 = [t1 * 1.15, atr_t2, stretch]
         if resistance and resistance > t1:
-            t2 = max(t2, resistance)
+            candidates_t2.append(resistance)
+        t2 = max(candidates_t2)
+
         stop = price * (1 - stop_pct)
         if support and support < price:
-            # Prefer structural support only if it is not looser than our risk cap
             stop = max(stop, support)
         return {
             "entryLow": price - band,
@@ -207,10 +223,19 @@ def levels_from_atr(
             "stopLoss": stop,
         }
 
-    t1 = price * (1 - profit)
-    t2 = price * (1 - profit2)
+    floor_t1 = price * (1 - min_profit)
+    atr_t1 = price - atr_mult_t1 * a
+    candidates_t1 = [floor_t1, atr_t1]
+    if support and support < price:
+        candidates_t1.append(support)
+    t1 = min(candidates_t1)  # farther down = more short profit; no floor other than min 20%
+
+    atr_t2 = price - atr_mult_t2 * a
+    candidates_t2 = [t1 * 0.85, atr_t2, t1 - abs(price - t1) * 0.25]
     if support and support < t1:
-        t2 = min(t2, support)
+        candidates_t2.append(support)
+    t2 = min(candidates_t2)
+
     stop = price * (1 + stop_pct)
     if resistance and resistance > price:
         stop = min(stop, resistance)
