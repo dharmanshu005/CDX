@@ -41,7 +41,12 @@ router.get("/candles/:pair", async (req, res) => {
   const interval = String(req.query.interval || "1h");
   const limit = Number(req.query.limit || 300);
   const venue = parseVenue(req.query.venue);
-  const result = await marketService.getCandles(pair, interval, limit, venue);
+  const fresh =
+    String(req.query.fresh || "") === "1" ||
+    String(req.query.fresh || "").toLowerCase() === "true";
+  const result = await marketService.getCandles(pair, interval, limit, venue, {
+    fresh,
+  });
   res.json({
     mode: marketService.getMode(),
     venue,

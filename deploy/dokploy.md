@@ -14,7 +14,7 @@
 4. Copy `.env.example` to Dokploy environment variables and set at least:
    - `JWT_SECRET` (long random string)
    - `CORS_ORIGIN` (your public frontend URL)
-   - `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` (public API URL)
+   - `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` (public **backend** URL — required for live charts; do not point WS at the frontend)
    - `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` (after running `supabase/schema.sql`)
    - `OPENAI_API_KEY` (optional; assistant falls back without it)
 5. Attach Nginx using `deploy/nginx.conf` or Dokploy's reverse proxy to expose port 80/443.

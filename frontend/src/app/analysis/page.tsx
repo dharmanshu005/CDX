@@ -115,6 +115,28 @@ function AnalysisInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pair, timeframe, investMode]);
 
+  // Keep overview prices + insight fresh without a full page refresh
+  useEffect(() => {
+    const tickersTimer = setInterval(() => {
+      void api<{ tickers: Ticker[]; mode: MarketMode }>(
+        "/api/market/tickers?venue=futures"
+      )
+        .then((res) => {
+          setTickers(res.tickers || []);
+          setMode(res.mode);
+        })
+        .catch(() => undefined);
+    }, 5_000);
+    const insightTimer = setInterval(() => {
+      void loadInsight(pair);
+    }, investMode === "short" ? 90_000 : 180_000);
+    return () => {
+      clearInterval(tickersTimer);
+      clearInterval(insightTimer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pair, investMode, timeframe]);
+
   const openPair = (next: string) => {
     setPair(next);
     if (typeof window !== "undefined") {

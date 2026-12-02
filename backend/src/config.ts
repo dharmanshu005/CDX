@@ -43,7 +43,7 @@ export const config = {
     process.env.COINDCX_PUBLIC_BASE || "https://public.coindcx.com",
   coindcxWsUrl: process.env.COINDCX_WS_URL || "https://stream.coindcx.com",
   marketPollIntervalMs: Number(process.env.MARKET_POLL_INTERVAL_MS || 5000),
-  candleSyncIntervalMs: Number(process.env.CANDLE_SYNC_INTERVAL_MS || 60000),
+  candleSyncIntervalMs: Number(process.env.CANDLE_SYNC_INTERVAL_MS || 20000),
   feeBps: Number(process.env.FEE_BPS || 10),
   slippageBps: Number(process.env.SLIPPAGE_BPS || 5),
   smtp: {

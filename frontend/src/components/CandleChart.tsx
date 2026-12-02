@@ -94,24 +94,40 @@ export function CandleChart({
     };
   }, []);
 
+  const lastFullKey = useRef<string>("");
+
   useEffect(() => {
-    if (!candleSeriesRef.current || !volumeSeriesRef.current) return;
-    const cdata: CandlestickData[] = candles.map((c) => ({
+    if (!candleSeriesRef.current || !volumeSeriesRef.current || !candles.length) {
+      return;
+    }
+
+    const toCandle = (c: Candle): CandlestickData => ({
       time: Math.floor(c.time / 1000) as Time,
       open: c.open,
       high: c.high,
       low: c.low,
       close: c.close,
-    }));
-    const vdata: HistogramData[] = candles.map((c) => ({
+    });
+    const toVol = (c: Candle): HistogramData => ({
       time: Math.floor(c.time / 1000) as Time,
       value: c.volume,
       color: c.close >= c.open ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)",
-    }));
-    candleSeriesRef.current.setData(cdata);
-    volumeSeriesRef.current.setData(vdata);
-    chartRef.current?.timeScale().fitContent();
-  }, [candles]);
+    });
+
+    // Full replace when interval/history changes; incremental update() for live ticks
+    const fullKey = `${interval}:${candles[0]?.time}:${candles.length > 2 ? candles[candles.length - 3]?.time : 0}`;
+    const last = candles[candles.length - 1]!;
+    if (fullKey !== lastFullKey.current) {
+      lastFullKey.current = fullKey;
+      candleSeriesRef.current.setData(candles.map(toCandle));
+      volumeSeriesRef.current.setData(candles.map(toVol));
+      chartRef.current?.timeScale().fitContent();
+      return;
+    }
+
+    candleSeriesRef.current.update(toCandle(last));
+    volumeSeriesRef.current.update(toVol(last));
+  }, [candles, interval]);
 
   return (
     <div className="panel flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg">

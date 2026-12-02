@@ -98,6 +98,10 @@ class MarketService extends EventEmitter {
     this.trackedPairs.add(pair);
   }
 
+  getTrackedPairs(): string[] {
+    return [...this.trackedPairs];
+  }
+
   getTickersCached(venue: MarketVenue = this.venue): TickerSnapshot[] {
     return venue === "futures" ? this.futuresTickers : this.spotTickers;
   }
@@ -271,7 +275,8 @@ class MarketService extends EventEmitter {
     pair: string,
     interval: string,
     limit = 300,
-    venue: MarketVenue = this.venue
+    venue: MarketVenue = this.venue,
+    opts?: { fresh?: boolean }
   ): Promise<{
     candles: Candle[];
     source: CandleSource;
@@ -285,8 +290,17 @@ class MarketService extends EventEmitter {
         : pair;
     const resolvedVenue = this.resolveVenueForPair(resolved, venue);
     const key = `market:candles:${resolvedVenue}:${resolved}:${interval}:${limit}`;
-    const cached = await cacheGet(key);
-    if (cached) return JSON.parse(cached);
+    if (!opts?.fresh) {
+      const cached = await cacheGet(key);
+      if (cached) return JSON.parse(cached);
+    }
+    // Short TTL so live chart polls see fresh bars quickly
+    const cacheTtl =
+      interval === "1m" || interval === "5m"
+        ? 5
+        : interval === "15m" || interval === "30m"
+          ? 10
+          : 20;
 
     try {
       if (this.demo) throw new Error("demo");
@@ -315,7 +329,7 @@ class MarketService extends EventEmitter {
           pair: resolved,
           rangeLabel: range.label,
         };
-        await cacheSet(key, JSON.stringify(payload), 30);
+        await cacheSet(key, JSON.stringify(payload), Math.max(cacheTtl, 15));
         return payload;
       }
 
@@ -336,7 +350,7 @@ class MarketService extends EventEmitter {
             source: "aggregated" as const,
             pair: resolved,
           };
-          await cacheSet(key, JSON.stringify(payload), 20);
+          await cacheSet(key, JSON.stringify(payload), cacheTtl);
           return payload;
         }
         if (!CANDLESTICK_RESOLUTION[interval]) {
@@ -350,7 +364,7 @@ class MarketService extends EventEmitter {
         );
         if (!candles.length) throw new Error("empty futures candles");
         const payload = { candles, source: "live" as const, pair: resolved };
-        await cacheSet(key, JSON.stringify(payload), 20);
+        await cacheSet(key, JSON.stringify(payload), cacheTtl);
         return payload;
       }
 
@@ -364,7 +378,7 @@ class MarketService extends EventEmitter {
         );
         if (!candles.length) throw new Error("empty candles");
         const payload = { candles, source: "live" as const, pair: resolved };
-        await cacheSet(key, JSON.stringify(payload), 20);
+        await cacheSet(key, JSON.stringify(payload), cacheTtl);
         return payload;
       }
 
@@ -383,7 +397,7 @@ class MarketService extends EventEmitter {
               source: "live" as const,
               pair: resolved,
             };
-            await cacheSet(key, JSON.stringify(payload), 20);
+            await cacheSet(key, JSON.stringify(payload), cacheTtl);
             return payload;
           }
         } catch {
@@ -407,7 +421,7 @@ class MarketService extends EventEmitter {
         source: "aggregated" as const,
         pair: resolved,
       };
-      await cacheSet(key, JSON.stringify(payload), 20);
+      await cacheSet(key, JSON.stringify(payload), cacheTtl);
       return payload;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -426,7 +440,15 @@ class MarketService extends EventEmitter {
     for (const pair of this.trackedPairs) {
       for (const interval of ["1m", "15m", "1h", "1d"] as ChartInterval[]) {
         try {
-          await this.getCandles(pair, interval, 200, this.venue);
+          const result = await this.getCandles(pair, interval, 200, this.venue, {
+            fresh: true,
+          });
+          this.emit("candles", {
+            pair: result.pair,
+            interval,
+            candles: result.candles,
+            source: result.source,
+          });
         } catch {
           /* ignore per-pair sync errors */
         }

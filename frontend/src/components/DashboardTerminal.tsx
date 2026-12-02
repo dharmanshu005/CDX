@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import { api, API_URL } from "@/lib/api";
 import type {
@@ -17,11 +17,29 @@ import {
   horizonForChartInterval,
   type InvestMode,
 } from "@/lib/chartHorizon";
+import { applyPriceToCandles } from "@/lib/liveCandle";
 import { formatCompact, formatPct, formatPrice } from "@/lib/utils";
 import { Watchlist, type QuoteFilter } from "./Watchlist";
 import { CandleChart } from "./CandleChart";
 import { OrderBookPanel } from "./OrderBook";
 import { AiInsightPanel } from "./AiInsightPanel";
+
+/** Prefer real backend host; ignore baked localhost WS URLs on Render. */
+function resolveWsUrl(): string {
+  const ws = process.env.NEXT_PUBLIC_WS_URL || "";
+  const api = API_URL || "";
+  const pick = (u: string) => u.replace(/\/$/, "");
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (ws && !/localhost|127\.0\.0\.1/i.test(ws)) return pick(ws);
+    if (api && !/localhost|127\.0\.0\.1/i.test(api)) return pick(api);
+    // Same-origin only works if frontend proxies Socket.IO (it does not) —
+    // fall back to API URL even if local.
+    if (api) return pick(api);
+    if (host && host !== "localhost") return window.location.origin;
+  }
+  return pick(ws || api || "http://localhost:4000");
+}
 
 export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?: string }) {
   const [pair, setPair] = useState(initialPair);
@@ -42,12 +60,19 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
   const [loadError, setLoadError] = useState<string | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
+  const [livePulse, setLivePulse] = useState(false);
   const aiTimeframe = horizonForChartInterval(interval, investMode);
+  const pairRef = useRef(pair);
+  const intervalRef = useRef(interval);
+  pairRef.current = pair;
+  intervalRef.current = interval;
 
   const selected = useMemo(
     () => tickers.find((t) => t.pair === pair),
     [tickers, pair]
   );
+
+  const candleLimit = interval === "1Y" ? 400 : interval === "3M" ? 100 : 300;
 
   const loadStatic = useCallback(async () => {
     try {
@@ -63,9 +88,7 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
           pair?: string;
           rangeLabel?: string;
         }>(
-          `/api/market/candles/${encodeURIComponent(pair)}?interval=${interval}&limit=${
-            interval === "1Y" ? 400 : interval === "3M" ? 100 : 300
-          }&${venueQs}`
+          `/api/market/candles/${encodeURIComponent(pair)}?interval=${interval}&limit=${candleLimit}&${venueQs}&fresh=1`
         ),
         api<{ orderbook: OrderBook; mode: MarketMode }>(
           `/api/market/orderbook/${encodeURIComponent(pair)}?depth=40&${venueQs}`
@@ -96,7 +119,7 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load market data");
     }
-  }, [pair, interval, venue]);
+  }, [pair, interval, venue, candleLimit]);
 
   const loadInsight = useCallback(async () => {
     setInsightLoading(true);
@@ -116,6 +139,17 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
     }
   }, [pair, aiTimeframe, investMode]);
 
+  const nudgeCandle = useCallback(
+    (price: number, atMs?: number, volumeDelta = 0) => {
+      if (!Number.isFinite(price) || price <= 0) return;
+      setCandles((prev) =>
+        applyPriceToCandles(prev, price, intervalRef.current, atMs, volumeDelta)
+      );
+      setLivePulse(true);
+    },
+    []
+  );
+
   useEffect(() => {
     void loadStatic();
   }, [loadStatic]);
@@ -124,27 +158,144 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
     void loadInsight();
   }, [loadInsight]);
 
+  // Keep chart / book moving via REST even if Socket.IO is cold on Render free tier
   useEffect(() => {
-    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || API_URL;
-    const socket: Socket = io(wsUrl, { transports: ["websocket", "polling"] });
+    const venueQs = `venue=${venue}`;
+    const tickMs = 4_000;
+    const candleMs = 12_000;
+    const insightMs = investMode === "short" ? 90_000 : 180_000;
+
+    const pollBook = async () => {
+      try {
+        const [bookRes, tradeRes, tickerRes] = await Promise.all([
+          api<{ orderbook: OrderBook }>(
+            `/api/market/orderbook/${encodeURIComponent(pairRef.current)}?depth=40&${venueQs}`
+          ),
+          api<{ trades: TradeTick[] }>(
+            `/api/market/trades/${encodeURIComponent(pairRef.current)}?limit=40&${venueQs}`
+          ),
+          api<{ tickers: Ticker[]; mode: MarketMode }>(
+            `/api/market/tickers?${venueQs}`
+          ),
+        ]);
+        setOrderbook(bookRes.orderbook);
+        setTrades(tradeRes.trades);
+        if (tickerRes.tickers?.length) {
+          setTickers(tickerRes.tickers);
+          setMode(tickerRes.mode);
+          const hit = tickerRes.tickers.find((t) => t.pair === pairRef.current);
+          if (hit?.lastPrice) nudgeCandle(hit.lastPrice, hit.timestamp || Date.now());
+        }
+        if (tradeRes.trades?.[0]?.price) {
+          const t = tradeRes.trades[0];
+          if (!t.pair || t.pair === pairRef.current) {
+            nudgeCandle(t.price, t.timestamp, t.quantity || 0);
+          }
+        }
+      } catch {
+        /* keep last good snapshot */
+      }
+    };
+
+    const pollCandles = async () => {
+      try {
+        const candleRes = await api<{
+          candles: Candle[];
+          source?: "live" | "aggregated" | "demo";
+          rangeLabel?: string;
+        }>(
+          `/api/market/candles/${encodeURIComponent(pairRef.current)}?interval=${intervalRef.current}&limit=${
+            intervalRef.current === "1Y" ? 400 : intervalRef.current === "3M" ? 100 : 300
+          }&${venueQs}&fresh=1`
+        );
+        if (candleRes.candles?.length) {
+          setCandles(candleRes.candles);
+          setCandleSource(candleRes.source || "live");
+          setCandleRangeLabel(candleRes.rangeLabel);
+          setLivePulse(true);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    void pollBook();
+    const bookTimer = setInterval(() => void pollBook(), tickMs);
+    const candleTimer = setInterval(() => void pollCandles(), candleMs);
+    const insightTimer = setInterval(() => void loadInsight(), insightMs);
+    return () => {
+      clearInterval(bookTimer);
+      clearInterval(candleTimer);
+      clearInterval(insightTimer);
+    };
+  }, [pair, venue, investMode, loadInsight, nudgeCandle]);
+
+  useEffect(() => {
+    if (!livePulse) return;
+    const t = setTimeout(() => setLivePulse(false), 900);
+    return () => clearTimeout(t);
+  }, [livePulse]);
+
+  useEffect(() => {
+    const wsUrl = resolveWsUrl();
+    const socket: Socket = io(wsUrl, {
+      transports: ["websocket", "polling"],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2000,
+    });
     socket.emit("subscribe:pair", pair);
+
     socket.on("tickers", (data: Ticker[]) => {
       if (!data?.length) return;
       const sample = data[0]?.venue;
       if (sample && sample !== venue) return;
       if (!sample && venue === "futures") return;
       setTickers(data);
+      const hit = data.find((t) => t.pair === pair);
+      if (hit?.lastPrice) nudgeCandle(hit.lastPrice, hit.timestamp || Date.now());
+    });
+    socket.on("ticker", (t: Ticker) => {
+      if (t?.pair !== pair || !t.lastPrice) return;
+      setTickers((prev) => {
+        const i = prev.findIndex((x) => x.pair === t.pair);
+        if (i < 0) return prev;
+        const next = prev.slice();
+        next[i] = { ...next[i], ...t };
+        return next;
+      });
+      nudgeCandle(t.lastPrice, t.timestamp || Date.now());
     });
     socket.on("market:mode", (m: MarketMode) => setMode(m));
     socket.on("orderbook", (book: OrderBook) => {
       if (book.pair === pair) setOrderbook(book);
     });
-    socket.on("trades", (list: TradeTick[]) => setTrades(list));
+    socket.on("trades", (list: TradeTick[]) => {
+      setTrades(list);
+      const latest = list?.[0];
+      if (latest?.price && (!latest.pair || latest.pair === pair)) {
+        nudgeCandle(latest.price, latest.timestamp, latest.quantity || 0);
+      }
+    });
+    socket.on("trade", (t: TradeTick) => {
+      if (!t?.price) return;
+      if (t.pair && t.pair !== pair) return;
+      setTrades((prev) => [t, ...prev].slice(0, 40));
+      nudgeCandle(t.price, t.timestamp, t.quantity || 0);
+    });
+    socket.on("candles", (payload: { pair?: string; interval?: string; candles?: Candle[] }) => {
+      if (!payload?.candles?.length) return;
+      if (payload.pair && payload.pair !== pair) return;
+      if (payload.interval && payload.interval !== interval) return;
+      setCandles(payload.candles);
+      setLivePulse(true);
+    });
+
     return () => {
       socket.emit("unsubscribe:pair", pair);
       socket.disconnect();
     };
-  }, [pair, venue]);
+  }, [pair, venue, interval, nudgeCandle]);
 
   useEffect(() => {
     if (!watchlistOpen && !bookOpen) return;
@@ -306,7 +457,12 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
                   <span className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[var(--muted)]">
                     {venue === "futures" ? "Futures" : "Spot"}
                   </span>
-                  {mode?.live && <span className="live-dot" title="Live" />}
+                  {(mode?.live || livePulse) && (
+                    <span
+                      className={`live-dot ${livePulse ? "animate-pulse" : ""}`}
+                      title="Live price stream"
+                    />
+                  )}
                 </div>
                 <div className="mt-1 truncate text-xs text-[var(--muted)] sm:text-sm">
                   {pair}
