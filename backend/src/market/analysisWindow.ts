@@ -139,7 +139,7 @@ export function buildConsensusAnalysisWindow(opts: {
   };
 }
 
-/** Short-term multi-TF window: 1m + 5m + 15m + 30m + 1h combined. */
+/** Multi-TF window across whatever series was fetched (often 1m→1Y). */
 export function buildShortStackAnalysisWindow(opts: {
   series: Array<{ interval: string; candles: Array<{ time: number }> }>;
 }) {
@@ -158,16 +158,24 @@ export function buildShortStackAnalysisWindow(opts: {
   const first = parts[0];
   const last = parts[parts.length - 1] || first;
   const lookbackLabel = parts.map((p) => p.lookbackLabel).join(" + ");
+  const intervals = parts.map((p) => p.interval).join("+");
+  const hasFull =
+    parts.some((p) => p.interval === "1Y") &&
+    parts.some((p) => p.interval === "1m");
 
   return {
     horizon: "1h",
-    horizonLabel: "Short-term combined (1m–1h)",
-    candleInterval: "1m+5m+15m+30m+1h",
+    horizonLabel: hasFull
+      ? "All charts (1m–1Y)"
+      : `Combined (${parts.map((p) => p.interval).join("–") || "1h"})`,
+    candleInterval: intervals || "1h",
     candleCount: totalBars,
     lookbackLabel,
     lookbackStart: first?.lookbackStart || new Date().toISOString(),
     lookbackEnd: last?.lookbackEnd || new Date().toISOString(),
-    summary: `Short-term multi-timeframe stack. Analyzed ${lookbackLabel}. Combined vote decides BUY/SELL with opening and closing levels.`,
+    summary: hasFull
+      ? `Analyzed all graphs (1m, 5m, 15m, 30m, 1h, 1d, 1w, 1M, 1Y). Near-term charts vote the trade; future 5m/15m/1h uses the full stack for BUY/SELL and targets.`
+      : `Multi-timeframe stack. Analyzed ${lookbackLabel}. Combined vote decides BUY/SELL with opening and closing levels.`,
     mode: "short_stack" as const,
     stack: parts,
   };

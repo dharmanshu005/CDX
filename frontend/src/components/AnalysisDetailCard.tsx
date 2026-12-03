@@ -95,7 +95,7 @@ export function AnalysisDetailCard({
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
               {supporting.length > 2
-                ? "Multi-timeframe AI predictions (1m–1h)"
+                ? "All-graph AI predictions (1m–1Y)"
                 : "Two supporting AI predictions"}
             </div>
             {prediction.enginesAgree || prediction.agreement === "agree" ? (
@@ -109,8 +109,8 @@ export function AnalysisDetailCard({
             ) : null}
           </div>
           <div
-            className={`grid grid-cols-1 gap-2 sm:grid-cols-2 ${
-              supporting.length >= 5 ? "lg:grid-cols-5" : ""
+            className={`grid grid-cols-2 gap-2 sm:grid-cols-3 ${
+              supporting.length >= 6 ? "lg:grid-cols-3 xl:grid-cols-5" : ""
             }`}
           >
             {supporting.map((eng) => (
@@ -118,8 +118,9 @@ export function AnalysisDetailCard({
             ))}
           </div>
           <p className="mt-2 text-[11px] text-[var(--muted)]">
-            Combined vote across these charts decides BUY/SELL. Opening and
-            closing prices are always shown; confirmed when the majority agrees.
+            Every chart for this coin is analyzed. Near-term charts vote the
+            consensus trade; future 5m/15m/1h BUY/SELL and targets use the full
+            1m–1Y stack.
           </p>
         </div>
       )}

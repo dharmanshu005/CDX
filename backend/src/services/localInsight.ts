@@ -218,32 +218,69 @@ function buildFutureHorizonsFromEngines(
     },
   ];
 
+  const usable = engines.filter((e) => e.dataQuality !== "insufficient");
+  const pool = usable.length ? usable : engines;
+  const buys = usable.filter((e) => e.signal === "BUY");
+  const sells = usable.filter((e) => e.signal === "SELL");
+  const n = Math.max(usable.length, 1);
+  const need = n <= 2 ? 2 : Math.max(3, Math.ceil(0.55 * n));
+  const avgBull =
+    pool.reduce((s, e) => s + e.bullishProbability, 0) / Math.max(pool.length, 1);
+  const avgBear =
+    pool.reduce((s, e) => s + e.bearishProbability, 0) / Math.max(pool.length, 1);
+  let signal = "HOLD";
+  let side: "BUY" | "SELL" = avgBull >= avgBear ? "BUY" : "SELL";
+  let trend = "Neutral";
+  let confidence =
+    pool.reduce((s, e) => s + e.confidence, 0) / Math.max(pool.length, 1);
+  if (buys.length >= need && buys.length > sells.length) {
+    signal = "BUY";
+    side = "BUY";
+    trend = "Bullish";
+    confidence = Math.min(
+      0.95,
+      buys.reduce((s, e) => s + e.confidence, 0) / buys.length + 0.05
+    );
+  } else if (sells.length >= need && sells.length > buys.length) {
+    signal = "SELL";
+    side = "SELL";
+    trend = "Bearish";
+    confidence = Math.min(
+      0.95,
+      sells.reduce((s, e) => s + e.confidence, 0) / sells.length + 0.05
+    );
+  } else if (Math.abs(avgBull - avgBear) < 0.08) {
+    signal = "WAIT";
+  }
+
+  const supports = usable
+    .map((e) => e.support)
+    .filter((v): v is number => v != null);
+  const resists = usable
+    .map((e) => e.resistance)
+    .filter((v): v is number => v != null);
+  const mergedSupport = supports.length ? Math.min(...supports) : null;
+  const mergedResistance = resists.length ? Math.max(...resists) : null;
+  const chartsLine = engines.map((e) => `${e.name.replace("tf_", "")}:${e.signal}`).join(", ");
+
   const byName = new Map(engines.map((e) => [e.name, e]));
   return specs.map((spec) => {
-    let eng: HorizonEngine | undefined;
+    let local: HorizonEngine | undefined;
     for (const name of spec.preferred) {
       const hit = byName.get(name);
       if (hit && hit.dataQuality !== "insufficient") {
-        eng = hit;
+        local = hit;
         break;
       }
     }
-    if (!eng) {
-      for (const name of spec.preferred) {
-        if (byName.has(name)) {
-          eng = byName.get(name);
-          break;
-        }
-      }
-    }
-    eng = eng || engines.find((e) => e.dataQuality !== "insufficient") || engines[0];
+    local = local || usable[0] || engines[0];
 
-    if (!eng || eng.dataQuality === "insufficient" || price <= 0) {
+    if (!usable.length || price <= 0) {
       return {
         horizon: spec.horizon,
         label: spec.label,
         signal: "WAIT",
-        trend: eng?.trend || "Neutral",
+        trend: "Neutral",
         confidence: 0.3,
         projectedPrice: null,
         expectedMovePct: null,
@@ -252,33 +289,30 @@ function buildFutureHorizonsFromEngines(
         targetPrice: null,
         target2: null,
         stopLoss: null,
-        summary: `Need more ${spec.horizon} candles for a forward outlook.`,
+        summary: `Need more candles across 1m–1Y for ${spec.label}.`,
         dataQuality: "insufficient" as const,
       };
     }
 
-    const side =
-      eng.signal === "BUY" || eng.signal === "SELL"
-        ? eng.signal
-        : eng.bullishProbability >= eng.bearishProbability
-          ? "BUY"
-          : "SELL";
-    const a = (eng.atr ?? price * 0.015) * spec.atrScale;
-    const strength = 0.45 + 0.55 * Math.min(Math.max(eng.confidence, 0), 1);
-    const delta = a * strength;
+    const atr = (local?.atr ?? price * 0.015) * spec.atrScale;
+    const strength = 0.45 + 0.55 * Math.min(Math.max(confidence, 0), 1);
+    const delta = atr * strength;
     let projected = side === "SELL" ? price - delta : price + delta;
-    const entryLow = side === "SELL" ? price - 0.15 * a : price - 0.25 * a;
-    const entryHigh = side === "SELL" ? price + 0.25 * a : price + 0.15 * a;
+    const entryLow = side === "SELL" ? price - 0.15 * atr : price - 0.25 * atr;
+    const entryHigh = side === "SELL" ? price + 0.25 * atr : price + 0.15 * atr;
     const target1 =
       side === "SELL"
-        ? eng.support != null && eng.support < price
-          ? eng.support
-          : price - 2 * a
-        : eng.resistance != null && eng.resistance > price
-          ? eng.resistance
-          : price + 2 * a;
-    const target2 = side === "SELL" ? Math.min(target1, price) - 1.2 * a : Math.max(target1, price) + 1.2 * a;
-    const stopLoss = side === "SELL" ? price + 1.5 * a : price - 1.5 * a;
+        ? mergedSupport != null && mergedSupport < price
+          ? mergedSupport
+          : price - 2 * atr
+        : mergedResistance != null && mergedResistance > price
+          ? mergedResistance
+          : price + 2 * atr;
+    const target2 =
+      side === "SELL"
+        ? Math.min(target1, price) - 1.2 * atr
+        : Math.max(target1, price) + 1.2 * atr;
+    const stopLoss = side === "SELL" ? price + 1.5 * atr : price - 1.5 * atr;
     if (side === "BUY") projected = Math.min(Math.max(projected, price), target1);
     else projected = Math.max(Math.min(projected, price), target1);
     const movePct = ((projected - price) / price) * 100;
@@ -286,9 +320,9 @@ function buildFutureHorizonsFromEngines(
     return {
       horizon: spec.horizon,
       label: spec.label,
-      signal: eng.signal,
-      trend: eng.trend,
-      confidence: eng.confidence,
+      signal,
+      trend,
+      confidence,
       projectedPrice: projected,
       expectedMovePct: movePct,
       entryLow,
@@ -296,7 +330,7 @@ function buildFutureHorizonsFromEngines(
       targetPrice: target1,
       target2,
       stopLoss,
-      summary: `${spec.label}: bias ${side}. Projected ${projected.toFixed(4)} (${movePct >= 0 ? "+" : ""}${movePct.toFixed(2)}%).`,
+      summary: `${spec.label}: all-graph bias ${signal}. Projected ${projected.toFixed(4)} (${movePct >= 0 ? "+" : ""}${movePct.toFixed(2)}%). Charts: ${chartsLine}.`,
       dataQuality: "ok" as const,
     };
   });

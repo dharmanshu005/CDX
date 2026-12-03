@@ -16,8 +16,10 @@ export function FutureHorizons({
         Future prediction — next 5m / 15m / 1h
       </div>
       <p className="mb-2 text-[11px] text-[var(--muted)]">
-        Where price may go from now, with suggested opening entry and closing
-        targets for each window. Analytical only — not guaranteed.
+        Built from <span className="text-[var(--text)]">all graphs</span> for
+        this coin (1m, 5m, 15m, 30m, 1h, 1d, 1w, 1M, 1Y). Majority vote sets
+        BUY/SELL; entry and targets use merged support/resistance across that
+        stack. Analytical only — not guaranteed.
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {horizons.map((h) => (

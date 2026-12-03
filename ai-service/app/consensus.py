@@ -67,7 +67,12 @@ def _model_tf(interval: str) -> str:
         return "1h"
     if interval == "4h":
         return "4h"
+    if interval in ("1d", "1w", "1M", "1Y", "24h"):
+        return "24h"
     return "24h"
+
+
+SHORT_VOTE_NAMES = {"tf_1m", "tf_5m", "tf_15m", "tf_30m", "tf_1h"}
 
 
 def _to_supporting(eng: dict[str, Any]) -> SupportingPrediction:
@@ -92,7 +97,13 @@ def _combine_engines(
     symbol: str,
     pair: str,
     model_tag: str,
+    display_engines: list[dict[str, Any]] | None = None,
 ) -> PredictionOut:
+    """
+    engines = vote pool for main consensus.
+    display_engines = full 1m→1Y stack for supporting cards + future horizons.
+    """
+    all_engines = display_engines or engines
     usable = [e for e in engines if e["dataQuality"] != "insufficient"]
     pool = usable or engines
 
@@ -102,10 +113,10 @@ def _combine_engines(
     buy_votes = [e for e in usable if e["signal"] == "BUY"]
     sell_votes = [e for e in usable if e["signal"] == "SELL"]
     n = max(len(usable), 1)
-    # 2 engines → both must match; 5-stack → need ≥3 (≈60%)
+    # 2 engines → both must match; larger stacks → ~60% majority
     need = 2 if n <= 2 else max(3, int(0.6 * n + 0.999))
 
-    # Majority among usable intervals
+    # Majority among vote-pool intervals
     if len(buy_votes) >= need and len(buy_votes) > len(sell_votes):
         final_signal = "BUY"
         agree = True
@@ -141,21 +152,31 @@ def _combine_engines(
     risks = [e["risk"] for e in pool]
     risk = "High" if "High" in risks else "Medium" if "Medium" in risks else "Low"
 
-    # Prefer 1h / 15m indicators for levels (more stable than 1m)
+    # Prefer 1h / 15m / 1d indicators for levels
     preferred = None
-    for name in ("tf_1h", "tf_15m", "tf_30m", "tf_5m", "tf_1m"):
-        hit = next((e for e in engines if e["name"] == name and e["dataQuality"] == "ok"), None)
+    for name in ("tf_1h", "tf_15m", "tf_30m", "tf_1d", "tf_5m", "tf_1m", "tf_1Y"):
+        hit = next(
+            (e for e in all_engines if e["name"] == name and e["dataQuality"] == "ok"),
+            None,
+        )
         if hit:
             preferred = hit
             break
     if preferred is None:
-        preferred = next((e for e in usable), engines[0] if engines else None)
+        preferred = next(
+            (e for e in all_engines if e["dataQuality"] != "insufficient"),
+            all_engines[0] if all_engines else None,
+        )
 
     indicators: TechnicalIndicators = (
         preferred["indicators"] if preferred else TechnicalIndicators()
     )
 
-    quality = "ok" if usable else "insufficient"
+    quality = (
+        "ok"
+        if any(e["dataQuality"] != "insufficient" for e in all_engines)
+        else "insufficient"
+    )
 
     if final_signal in ("BUY", "SELL"):
         setup_side = final_signal
@@ -180,30 +201,47 @@ def _combine_engines(
         setup_confirmed = False
         setup_side_out = None
         rationale = [
-            "Insufficient candle history across short intervals.",
-            "Need more bars on 1m–1h before issuing open/close levels.",
+            "Insufficient candle history across charts.",
+            "Need more bars on 1m–1Y before issuing open/close levels.",
         ]
     else:
         setup_side_out = setup_side
+        # Merge S/R from the full stack for more stable targets
+        supports = [
+            e["indicators"].support
+            for e in all_engines
+            if e.get("indicators")
+            and getattr(e["indicators"], "support", None) is not None
+            and e["dataQuality"] != "insufficient"
+        ]
+        resists = [
+            e["indicators"].resistance
+            for e in all_engines
+            if e.get("indicators")
+            and getattr(e["indicators"], "resistance", None) is not None
+            and e["dataQuality"] != "insufficient"
+        ]
+        support = min(supports) if supports else indicators.support
+        resistance = max(resists) if resists else indicators.resistance
         levels = levels_from_atr(
             current_price,
             setup_side,
             indicators.atr14,
-            indicators.support,
-            indicators.resistance,
+            support,
+            resistance,
             timeframe=timeframe,
         )
-        vote_line = ", ".join(
-            f"{e['label']}: {e['signal']}" for e in engines
-        )
+        vote_line = ", ".join(f"{e['label']}: {e['signal']}" for e in engines)
+        all_line = ", ".join(f"{e['label']}: {e['signal']}" for e in all_engines)
         rationale = [
-            f"Short-term multi-TF stack ({len(engines)} intervals): {vote_line}.",
+            f"Consensus vote ({len(engines)} charts): {vote_line}.",
+            f"Full stack analyzed ({len(all_engines)} graphs): {all_line}.",
             (
                 f"Majority agrees on {final_signal} — confirmed open/close setup."
                 if setup_confirmed
                 else f"Combined bias {setup_side}; provisional open/close until majority agrees."
             ),
-            f"Votes BUY={len(buy_votes)} SELL={len(sell_votes)} of {len(usable)} usable intervals.",
+            f"Votes BUY={len(buy_votes)} SELL={len(sell_votes)} of {len(usable)} usable vote charts.",
         ]
         rationale.extend(
             build_rationale(
@@ -231,7 +269,7 @@ def _combine_engines(
         vol = indicators.atr14 / current_price
 
     future_horizons = build_future_horizons(
-        engines=engines,
+        engines=all_engines,
         current_price=current_price,
         fallback_indicators=indicators,
     )
@@ -243,7 +281,9 @@ def _combine_engines(
             if h.dataQuality == "ok"
         ]
         if bits:
-            rationale.append("Future windows: " + ", ".join(bits) + ".")
+            rationale.append(
+                "Future windows (from all graphs 1m–1Y): " + ", ".join(bits) + "."
+            )
             reasoning = " ".join(rationale)
 
     return PredictionOut(
@@ -267,7 +307,7 @@ def _combine_engines(
         indicators=indicators,
         reasoning=reasoning,
         rationale=rationale,
-        supportingPredictions=[_to_supporting(e) for e in engines],
+        supportingPredictions=[_to_supporting(e) for e in all_engines],
         enginesAgree=agree,
         agreement=agreement,  # type: ignore[arg-type]
         setupConfirmed=setup_confirmed,
@@ -279,11 +319,26 @@ def _combine_engines(
     )
 
 
-def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
-    """Combine 1m + 5m + 15m + 30m + 1h into one short-term prediction."""
+def _engines_from_series(
+    series: list[IntervalCandles], current_price: float
+) -> list[dict[str, Any]]:
     engines: list[dict[str, Any]] = []
+    for item in series:
+        iv = item.interval
+        engines.append(
+            _engine_predict(
+                name=f"tf_{iv}",
+                label=f"{iv} chart",
+                candles=item.candles,
+                current_price=current_price,
+                timeframe=_model_tf(iv),
+            )
+        )
+    return engines
 
-    # Prefer explicit interval_series; fallback to short candles as 1h only
+
+def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
+    """Analyze all charts (1m→1Y); near-term charts vote the trade bias."""
     series = list(req.interval_series or [])
     if not series and req.candles_short:
         series = [
@@ -293,21 +348,9 @@ def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
             )
         ]
 
-    for item in series:
-        iv = item.interval
-        engines.append(
-            _engine_predict(
-                name=f"tf_{iv}",
-                label=f"{iv} chart",
-                candles=item.candles,
-                current_price=req.current_price,
-                timeframe=_model_tf(iv),
-            )
-        )
-
-    if not engines:
-        # Empty → WAIT
-        engines.append(
+    all_engines = _engines_from_series(series, req.current_price)
+    if not all_engines:
+        all_engines = [
             _engine_predict(
                 name="tf_1h",
                 label="1h chart",
@@ -315,20 +358,25 @@ def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
                 current_price=req.current_price,
                 timeframe="1h",
             )
-        )
+        ]
+
+    vote_engines = [e for e in all_engines if e["name"] in SHORT_VOTE_NAMES]
+    if not vote_engines:
+        vote_engines = all_engines
 
     return _combine_engines(
-        engines=engines,
+        engines=vote_engines,
+        display_engines=all_engines,
         current_price=req.current_price,
         timeframe="1h",
         symbol=req.symbol,
         pair=req.pair,
-        model_tag="short-stack-1m-1h",
+        model_tag="full-stack-1m-1y",
     )
 
 
 def predict_long_dual(req: ConsensusRequest) -> PredictionOut:
-    """1Y daily structure + daily/longer timing confirmation."""
+    """1Y dual consensus + full chart stack for future windows."""
     long_eng = _engine_predict(
         name="long_term_1y",
         label="1Y structure (daily)",
@@ -343,13 +391,22 @@ def predict_long_dual(req: ConsensusRequest) -> PredictionOut:
         current_price=req.current_price,
         timeframe="24h",
     )
+    stack = _engines_from_series(list(req.interval_series or []), req.current_price)
+    display = stack or [long_eng, short_eng]
+    # Keep dual names visible even when stack is present
+    if stack:
+        display = [long_eng, short_eng] + [
+            e for e in stack if e["name"] not in {"tf_1Y", "tf_1d"}
+        ]
+
     return _combine_engines(
         engines=[long_eng, short_eng],
+        display_engines=display,
         current_price=req.current_price,
         timeframe=req.timeframe if req.timeframe in ("7d", "30d", "90d") else "30d",
         symbol=req.symbol,
         pair=req.pair,
-        model_tag="consensus-1y",
+        model_tag="consensus-1y+full-stack",
     )
 
 

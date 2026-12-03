@@ -34,13 +34,17 @@ const SHORT_CANDLE_LIMIT: Record<string, number> = {
   "90d": 370,
 };
 
-/** Short-term combined stack intervals + bar counts. */
-const SHORT_STACK: Array<{ interval: string; limit: number }> = [
+/** Full coin chart stack used for consensus + future prediction. */
+const FULL_STACK: Array<{ interval: string; limit: number }> = [
   { interval: "1m", limit: 240 },
   { interval: "5m", limit: 240 },
   { interval: "15m", limit: 240 },
   { interval: "30m", limit: 200 },
   { interval: "1h", limit: 200 },
+  { interval: "1d", limit: 200 },
+  { interval: "1w", limit: 120 },
+  { interval: "1M", limit: 60 },
+  { interval: "1Y", limit: 370 },
 ];
 
 function resolveInvestTimeframe(
@@ -110,17 +114,23 @@ async function runConsensusPrediction(
   const symbol =
     ticker?.symbol || pair.split("-").pop()?.split("_")[0] || pair;
 
-  if (investMode === "short") {
-    const fetched = await Promise.all(
-      SHORT_STACK.map(async (s) => {
+  // Always load every chart so future prediction can vote across 1m→1Y
+  const fetched = await Promise.all(
+    FULL_STACK.map(async (s) => {
+      try {
         const { candles } = await marketService.getCandles(
           pair,
           s.interval,
           s.limit
         );
         return { interval: s.interval, candles };
-      })
-    );
+      } catch {
+        return { interval: s.interval, candles: [] };
+      }
+    })
+  );
+
+  if (investMode === "short") {
     const currentPrice =
       ticker?.lastPrice ||
       fetched.find((f) => f.candles.length)?.candles.at(-1)?.close ||
@@ -130,6 +140,10 @@ async function runConsensusPrediction(
       ...buildShortStackAnalysisWindow({ series: fetched }),
       investMode,
       investModeLabel: "Short-term trade",
+      horizonLabel: "All charts (1m–1Y) → future 5m / 15m / 1h",
+      candleInterval: "1m+5m+15m+30m+1h+1d+1w+1M+1Y",
+      summary:
+        "Analyzed all graphs for this coin (1m, 5m, 15m, 30m, 1h, 1d, 1w, 1M, 1Y). Near-term charts vote the trade bias; future 5m/15m/1h targets use the full multi-timeframe stack.",
     };
 
     const prediction = await aiClient.predictConsensus({
@@ -138,7 +152,7 @@ async function runConsensusPrediction(
       timeframe: "1h",
       mode: "short",
       current_price: currentPrice,
-      candles_long: [],
+      candles_long: fetched.find((f) => f.interval === "1Y")?.candles || [],
       candles_short: fetched.find((f) => f.interval === "1h")?.candles || [],
       short_interval: "1h",
       interval_series: fetched,
@@ -148,14 +162,13 @@ async function runConsensusPrediction(
   }
 
   const shortInterval = candleIntervalForHorizon(resolvedTf);
-  const shortLimit = SHORT_CANDLE_LIMIT[resolvedTf] || 300;
-  const [longRes, shortRes] = await Promise.all([
-    marketService.getCandles(pair, "1Y", 370),
-    marketService.getCandles(pair, shortInterval, shortLimit),
-  ]);
-
-  const candlesLong = longRes.candles;
-  const candlesShort = shortRes.candles;
+  const candlesLong =
+    fetched.find((f) => f.interval === "1Y")?.candles ||
+    (await marketService.getCandles(pair, "1Y", 370)).candles;
+  const candlesShort =
+    fetched.find((f) => f.interval === shortInterval)?.candles ||
+    fetched.find((f) => f.interval === "1d")?.candles ||
+    [];
   const currentPrice =
     ticker?.lastPrice ||
     candlesShort.at(-1)?.close ||
@@ -171,6 +184,9 @@ async function runConsensusPrediction(
     }),
     investMode,
     investModeLabel: "Long-term invest",
+    stack: buildShortStackAnalysisWindow({ series: fetched }).stack,
+    summary:
+      "Long-term dual engine plus full chart stack (1m–1Y) for future 5m/15m/1h prediction windows.",
   };
 
   const prediction = await aiClient.predictConsensus({
@@ -182,6 +198,8 @@ async function runConsensusPrediction(
     candles_long: candlesLong,
     candles_short: candlesShort,
     short_interval: shortInterval,
+    // Full stack so future horizons still see every graph
+    interval_series: fetched,
   });
 
   return { symbol, prediction, analysisWindow, timeframe: resolvedTf };
