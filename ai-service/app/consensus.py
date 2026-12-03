@@ -7,6 +7,7 @@ from .config import settings
 from .llm import build_rationale, build_reasoning
 from .ml_engine import hybrid_model
 from .pipeline import _quality
+from .horizons import build_future_horizons
 from .schemas import (
     Candle,
     ConsensusRequest,
@@ -229,6 +230,22 @@ def _combine_engines(
     if indicators.atr14 and current_price:
         vol = indicators.atr14 / current_price
 
+    future_horizons = build_future_horizons(
+        engines=engines,
+        current_price=current_price,
+        fallback_indicators=indicators,
+    )
+    if future_horizons and quality == "ok":
+        bits = [
+            f"{h.horizon}→{h.signal}"
+            + (f" ({h.expectedMovePct:+.2f}%)" if h.expectedMovePct is not None else "")
+            for h in future_horizons
+            if h.dataQuality == "ok"
+        ]
+        if bits:
+            rationale.append("Future windows: " + ", ".join(bits) + ".")
+            reasoning = " ".join(rationale)
+
     return PredictionOut(
         symbol=symbol,
         pair=pair,
@@ -255,6 +272,7 @@ def _combine_engines(
         agreement=agreement,  # type: ignore[arg-type]
         setupConfirmed=setup_confirmed,
         setupSide=setup_side_out,  # type: ignore[arg-type]
+        futureHorizons=future_horizons,
         modelVersion=f"{settings.model_version}+{model_tag}",
         timestamp=datetime.now(timezone.utc).isoformat(),
         dataQuality=quality,  # type: ignore[arg-type]

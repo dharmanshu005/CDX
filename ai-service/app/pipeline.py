@@ -12,6 +12,7 @@ from .schemas import (
     ScanRequest,
     TechnicalIndicators,
 )
+from .horizons import build_future_horizons
 from .ta_engine import compute_indicators, levels_from_atr, rule_based_signal
 
 
@@ -109,6 +110,26 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
             timeframe=req.timeframe,
         )
 
+    # Single-series path: reuse this engine as a stand-in for forward windows
+    synthetic_engines = [
+        {
+            "name": f"tf_{req.timeframe}",
+            "label": f"{req.timeframe} chart",
+            "signal": base["signal"],
+            "trend": base["trend"],
+            "confidence": base["confidence"],
+            "bullishProbability": base["bullishProbability"],
+            "bearishProbability": base["bearishProbability"],
+            "indicators": indicators,
+            "dataQuality": base["dataQuality"],
+        }
+    ]
+    future_horizons = build_future_horizons(
+        engines=synthetic_engines,
+        current_price=req.current_price,
+        fallback_indicators=indicators,
+    )
+
     return PredictionOut(
         symbol=req.symbol,
         pair=req.pair,
@@ -132,6 +153,7 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
         rationale=rationale,
         setupConfirmed=base["signal"] in ("BUY", "SELL") and base["dataQuality"] == "ok",
         setupSide=None if base["dataQuality"] == "insufficient" else setup_side,  # type: ignore[arg-type]
+        futureHorizons=future_horizons,
         modelVersion=settings.model_version,
         timestamp=datetime.now(timezone.utc).isoformat(),
         dataQuality=base["dataQuality"],  # type: ignore[arg-type]

@@ -11,6 +11,7 @@ import {
   type Sentiment,
 } from "@/lib/analysisView";
 import { cn, formatPrice } from "@/lib/utils";
+import { FutureHorizons } from "./FutureHorizons";
 
 export function AnalysisDetailCard({
   prediction,
@@ -198,12 +199,11 @@ export function AnalysisDetailCard({
               />
             </div>
             <p className="mt-2 text-[11px] text-[var(--muted)]">
-              Closing is at least ~20% profit (₹5,000 → ≥₹6,000). If the chart
-              shows a bigger move (ATR / resistance), targets go higher with no
-              upper limit. Stop is about 10% risk.
+              Levels from ATR + support/resistance on the consensus setup.
               {!prediction.setupConfirmed
-                ? ` Levels follow ${prediction.setupSide || "market"} bias until engines fully agree.`
-                : ""}
+                ? ` Follows ${prediction.setupSide || "market"} bias until engines fully agree.`
+                : ""}{" "}
+              Analytical only — not guaranteed.
             </p>
           </>
         ) : (
@@ -212,6 +212,8 @@ export function AnalysisDetailCard({
           </p>
         )}
       </div>
+
+      <FutureHorizons horizons={prediction.futureHorizons} />
 
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">

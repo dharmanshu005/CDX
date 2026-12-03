@@ -90,6 +90,24 @@ export interface SupportingPrediction {
   dataQuality: "ok" | "insufficient" | "demo";
 }
 
+/** Forward outlook for next 5m / 15m / 1h with entry + targets */
+export interface FutureHorizonForecast {
+  horizon: "5m" | "15m" | "1h";
+  label: string;
+  signal: SignalAction;
+  trend: TrendLabel;
+  confidence: number;
+  projectedPrice: number | null;
+  expectedMovePct: number | null;
+  entryLow: number | null;
+  entryHigh: number | null;
+  targetPrice: number | null;
+  target2?: number | null;
+  stopLoss: number | null;
+  summary?: string;
+  dataQuality: "ok" | "insufficient" | "demo";
+}
+
 export interface AiPrediction {
   id?: string;
   symbol: string;
@@ -117,6 +135,7 @@ export interface AiPrediction {
   agreement?: "agree" | "disagree" | "single";
   setupConfirmed?: boolean;
   setupSide?: "BUY" | "SELL" | null;
+  futureHorizons?: FutureHorizonForecast[];
   modelVersion: string;
   timestamp: string;
   dataQuality: "ok" | "insufficient" | "demo";

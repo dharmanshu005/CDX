@@ -56,6 +56,25 @@ class SupportingPrediction(BaseModel):
     dataQuality: Literal["ok", "insufficient", "demo"] = "ok"
 
 
+class FutureHorizonForecast(BaseModel):
+    """Forward outlook for a fixed window (next 5m / 15m / 1h)."""
+
+    horizon: Literal["5m", "15m", "1h"]
+    label: str
+    signal: Literal["BUY", "SELL", "HOLD", "WAIT"]
+    trend: Literal["Bullish", "Bearish", "Neutral"]
+    confidence: float
+    projectedPrice: Optional[float] = None
+    expectedMovePct: Optional[float] = None
+    entryLow: Optional[float] = None
+    entryHigh: Optional[float] = None
+    targetPrice: Optional[float] = None
+    target2: Optional[float] = None
+    stopLoss: Optional[float] = None
+    summary: str = ""
+    dataQuality: Literal["ok", "insufficient", "demo"] = "ok"
+
+
 class ScanItem(BaseModel):
     symbol: str
     pair: str
@@ -123,6 +142,8 @@ class PredictionOut(BaseModel):
     setupConfirmed: bool = False
     # BUY or SELL used to size open/close even if consensus is HOLD
     setupSide: Optional[Literal["BUY", "SELL"]] = None
+    # Forward windows: where price may go in next 5m / 15m / 1h + entry/targets
+    futureHorizons: list[FutureHorizonForecast] = Field(default_factory=list)
     modelVersion: str
     timestamp: str
     dataQuality: Literal["ok", "insufficient", "demo"] = "ok"

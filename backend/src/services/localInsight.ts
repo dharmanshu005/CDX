@@ -152,10 +152,154 @@ export function localPredict(input: {
     agreement: "single" as const,
     setupConfirmed: !insufficient && (signal === "BUY" || signal === "SELL"),
     setupSide: insufficient ? null : setupSide,
+    futureHorizons: buildFutureHorizonsFromEngines(
+      [
+        {
+          name: `tf_${input.timeframe}`,
+          signal,
+          trend,
+          confidence: insufficient ? 0.3 : 0.55,
+          bullishProbability,
+          bearishProbability,
+          dataQuality: insufficient ? "insufficient" : "ok",
+          atr: atrProxy,
+          support,
+          resistance,
+        },
+      ],
+      price
+    ),
     modelVersion: "local-fallback-v0",
     timestamp: new Date().toISOString(),
     dataQuality: insufficient ? ("insufficient" as const) : ("ok" as const),
   };
+}
+
+type HorizonEngine = {
+  name: string;
+  signal: string;
+  trend: string;
+  confidence: number;
+  bullishProbability: number;
+  bearishProbability: number;
+  dataQuality: string;
+  atr: number | null;
+  support: number | null;
+  resistance: number | null;
+};
+
+function buildFutureHorizonsFromEngines(
+  engines: HorizonEngine[],
+  price: number
+) {
+  const specs: Array<{
+    horizon: "5m" | "15m" | "1h";
+    label: string;
+    preferred: string[];
+    atrScale: number;
+  }> = [
+    {
+      horizon: "5m",
+      label: "Next 5 minutes",
+      preferred: ["tf_5m", "tf_1m", "tf_15m"],
+      atrScale: 0.85,
+    },
+    {
+      horizon: "15m",
+      label: "Next 15 minutes",
+      preferred: ["tf_15m", "tf_5m", "tf_30m", "tf_1h"],
+      atrScale: 1.15,
+    },
+    {
+      horizon: "1h",
+      label: "Next 1 hour",
+      preferred: ["tf_1h", "tf_30m", "tf_15m"],
+      atrScale: 1.6,
+    },
+  ];
+
+  const byName = new Map(engines.map((e) => [e.name, e]));
+  return specs.map((spec) => {
+    let eng: HorizonEngine | undefined;
+    for (const name of spec.preferred) {
+      const hit = byName.get(name);
+      if (hit && hit.dataQuality !== "insufficient") {
+        eng = hit;
+        break;
+      }
+    }
+    if (!eng) {
+      for (const name of spec.preferred) {
+        if (byName.has(name)) {
+          eng = byName.get(name);
+          break;
+        }
+      }
+    }
+    eng = eng || engines.find((e) => e.dataQuality !== "insufficient") || engines[0];
+
+    if (!eng || eng.dataQuality === "insufficient" || price <= 0) {
+      return {
+        horizon: spec.horizon,
+        label: spec.label,
+        signal: "WAIT",
+        trend: eng?.trend || "Neutral",
+        confidence: 0.3,
+        projectedPrice: null,
+        expectedMovePct: null,
+        entryLow: null,
+        entryHigh: null,
+        targetPrice: null,
+        target2: null,
+        stopLoss: null,
+        summary: `Need more ${spec.horizon} candles for a forward outlook.`,
+        dataQuality: "insufficient" as const,
+      };
+    }
+
+    const side =
+      eng.signal === "BUY" || eng.signal === "SELL"
+        ? eng.signal
+        : eng.bullishProbability >= eng.bearishProbability
+          ? "BUY"
+          : "SELL";
+    const a = (eng.atr ?? price * 0.015) * spec.atrScale;
+    const strength = 0.45 + 0.55 * Math.min(Math.max(eng.confidence, 0), 1);
+    const delta = a * strength;
+    let projected = side === "SELL" ? price - delta : price + delta;
+    const entryLow = side === "SELL" ? price - 0.15 * a : price - 0.25 * a;
+    const entryHigh = side === "SELL" ? price + 0.25 * a : price + 0.15 * a;
+    const target1 =
+      side === "SELL"
+        ? eng.support != null && eng.support < price
+          ? eng.support
+          : price - 2 * a
+        : eng.resistance != null && eng.resistance > price
+          ? eng.resistance
+          : price + 2 * a;
+    const target2 = side === "SELL" ? Math.min(target1, price) - 1.2 * a : Math.max(target1, price) + 1.2 * a;
+    const stopLoss = side === "SELL" ? price + 1.5 * a : price - 1.5 * a;
+    if (side === "BUY") projected = Math.min(Math.max(projected, price), target1);
+    else projected = Math.max(Math.min(projected, price), target1);
+    const movePct = ((projected - price) / price) * 100;
+
+    return {
+      horizon: spec.horizon,
+      label: spec.label,
+      signal: eng.signal,
+      trend: eng.trend,
+      confidence: eng.confidence,
+      projectedPrice: projected,
+      expectedMovePct: movePct,
+      entryLow,
+      entryHigh,
+      targetPrice: target1,
+      target2,
+      stopLoss,
+      summary: `${spec.label}: bias ${side}. Projected ${projected.toFixed(4)} (${movePct >= 0 ? "+" : ""}${movePct.toFixed(2)}%).`,
+      dataQuality: "ok" as const,
+    };
+  });
 }
 
 type Supporting = {
@@ -286,6 +430,27 @@ export function localPredictConsensus(input: {
       "Local Node fallback (Python AI service unavailable).",
     ];
 
+    const horizonEngines: HorizonEngine[] = engines.map((e) => ({
+      name: `tf_${e.interval}`,
+      signal: String(e.pred.signal),
+      trend: String(e.pred.trend),
+      confidence: Number(e.pred.confidence),
+      bullishProbability: Number(e.pred.bullishProbability),
+      bearishProbability: Number(e.pred.bearishProbability),
+      dataQuality: String(e.pred.dataQuality),
+      atr: (e.pred.indicators as { atr14?: number | null } | undefined)?.atr14 ?? null,
+      support:
+        (e.pred.indicators as { support?: number | null } | undefined)?.support ??
+        null,
+      resistance:
+        (e.pred.indicators as { resistance?: number | null } | undefined)
+          ?.resistance ?? null,
+    }));
+    const futureHorizons = buildFutureHorizonsFromEngines(
+      horizonEngines,
+      input.current_price
+    );
+
     return {
       ...base,
       timeframe: "1h",
@@ -307,6 +472,7 @@ export function localPredictConsensus(input: {
       reasoning: rationale.join(" "),
       rationale,
       supportingPredictions: supporting,
+      futureHorizons,
       modelVersion: "local-fallback-short-stack",
       dataQuality: usable.length ? "ok" : "insufficient",
     };
@@ -422,6 +588,47 @@ export function localPredictConsensus(input: {
     ],
     enginesAgree: agree,
     agreement: agree ? ("agree" as const) : ("disagree" as const),
+    futureHorizons: buildFutureHorizonsFromEngines(
+      [
+        {
+          name: "tf_1h",
+          signal: String(short.signal),
+          trend: String(short.trend),
+          confidence: Number(short.confidence),
+          bullishProbability: Number(short.bullishProbability),
+          bearishProbability: Number(short.bearishProbability),
+          dataQuality: String(short.dataQuality),
+          atr:
+            (short.indicators as { atr14?: number | null } | undefined)?.atr14 ??
+            null,
+          support:
+            (short.indicators as { support?: number | null } | undefined)
+              ?.support ?? null,
+          resistance:
+            (short.indicators as { resistance?: number | null } | undefined)
+              ?.resistance ?? null,
+        },
+        {
+          name: "tf_15m",
+          signal: String(long.signal),
+          trend: String(long.trend),
+          confidence: Number(long.confidence),
+          bullishProbability: Number(long.bullishProbability),
+          bearishProbability: Number(long.bearishProbability),
+          dataQuality: String(long.dataQuality),
+          atr:
+            (long.indicators as { atr14?: number | null } | undefined)?.atr14 ??
+            null,
+          support:
+            (long.indicators as { support?: number | null } | undefined)
+              ?.support ?? null,
+          resistance:
+            (long.indicators as { resistance?: number | null } | undefined)
+              ?.resistance ?? null,
+        },
+      ],
+      input.current_price
+    ),
     modelVersion: "local-fallback-consensus-1y",
     dataQuality:
       long.dataQuality === "ok" || short.dataQuality === "ok"

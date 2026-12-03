@@ -2,6 +2,7 @@
 
 import type { AiPrediction, AnalysisWindow, SupportingPrediction } from "@/lib/types";
 import { formatPct, formatPrice } from "@/lib/utils";
+import { FutureHorizons } from "./FutureHorizons";
 
 export function AiInsightPanel({
   prediction,
@@ -149,19 +150,19 @@ export function AiInsightPanel({
                   accent="positive"
                 />
                 <Metric
-                  label="Close T2 (higher OK)"
+                  label="Close T2"
                   value={formatPrice(prediction.target2 ?? null)}
                   accent="positive"
                 />
                 <Metric
-                  label="Stop (~10%)"
+                  label="Stop"
                   value={formatPrice(prediction.stopLoss)}
                   accent="negative"
                 />
               </div>
               <p className="mt-2 text-[11px] text-[var(--muted)]">
-                Min ~20% profit (₹5,000 → ≥₹6,000). Chart can aim higher — no
-                max. Analytical only, not guaranteed.
+                Levels from ATR + support/resistance. Analytical only, not
+                guaranteed.
               </p>
             </div>
           ) : (
@@ -169,6 +170,8 @@ export function AiInsightPanel({
               Not enough candle history yet for opening and closing prices.
             </div>
           )}
+
+          <FutureHorizons horizons={prediction.futureHorizons} />
 
           <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
             <div className="mb-1 text-xs uppercase text-[var(--muted)]">
