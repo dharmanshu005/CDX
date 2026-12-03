@@ -75,8 +75,7 @@ def compute_indicators(candles: list[Candle]) -> tuple[TechnicalIndicators, pd.D
     df["volume_sma20"] = volume.rolling(20).mean()
     df["momentum"] = close.pct_change(10) * 100
 
-    # Wide swing window so S/R can support 30–100%+ targets when the chart allows
-    lookback = min(max(50, len(df)), len(df))
+    lookback = min(50, len(df))
     window = df.tail(lookback)
     support = float(window["low"].min())
     resistance = float(window["high"].max())
@@ -157,6 +156,17 @@ def rule_based_signal(
     return "HOLD", conf * 0.8, risk
 
 
+def _level_scale(timeframe: str) -> float:
+    """Widen targets/stops for longer investing horizons."""
+    if timeframe in ("30d", "90d"):
+        return 2.8
+    if timeframe in ("7d", "24h"):
+        return 1.6
+    if timeframe == "4h":
+        return 1.25
+    return 1.0
+
+
 def levels_from_atr(
     price: float,
     signal: str,
@@ -165,102 +175,23 @@ def levels_from_atr(
     resistance: float | None,
     timeframe: str = "1h",
 ) -> dict[str, float | None]:
-    """
-    Maximize closing profit for the user: minimum ~20%, no maximum.
-
-    Priority: pick the highest chart-supported target above the 20% floor
-    (30%, 40%, 50%, 100%+ are fine when S/R, ATR, or measured moves allow).
-    """
-    from .config import settings
-
-    if price <= 0:
-        return {
-            "entryLow": None,
-            "entryHigh": None,
-            "targetPrice": None,
-            "target2": None,
-            "stopLoss": None,
-        }
-
-    min_profit = max(0.05, float(settings.target_profit_pct or 0.20))
-    stop_pct = max(0.03, min(0.25, float(settings.stop_loss_pct or 0.10)))
-    a = atr or price * 0.015
-    band = max(a * 0.35, price * 0.005)
-
-    # Horizon stretches ATR / measured-move extensions (never below 20% floor)
-    atr_mult_t1 = 3.0
-    atr_mult_t2 = 5.0
-    if timeframe in ("7d", "24h", "4h"):
-        atr_mult_t1, atr_mult_t2 = 4.0, 7.0
-    if timeframe in ("30d", "90d"):
-        atr_mult_t1, atr_mult_t2 = 6.0, 10.0
-
-    swing_range = 0.0
-    if support is not None and resistance is not None and resistance > support:
-        swing_range = float(resistance - support)
-
+    """Always return open/close style levels from ATR + S/R (no fixed % profit floor)."""
+    a = (atr or price * 0.015) * _level_scale(timeframe)
     direction = signal if signal in ("BUY", "SELL") else "BUY"
     if direction == "BUY":
-        floor_t1 = price * (1 + min_profit)
-        atr_t1 = price + atr_mult_t1 * a
-        # Maximize: take the highest of floor / ATR / swing high / measured moves
-        candidates_t1 = [floor_t1, atr_t1]
-        if resistance and resistance > price:
-            candidates_t1.append(resistance)
-        if swing_range > 0:
-            # 1× / 1.618× measured moves from price (can reach 30–100%+ on wide charts)
-            candidates_t1.append(price + swing_range)
-            candidates_t1.append(price + swing_range * 1.618)
-        t1 = max(candidates_t1)
-
-        atr_t2 = price + atr_mult_t2 * a
-        stretch = t1 + abs(t1 - price) * 0.35
-        candidates_t2 = [t1 * 1.15, atr_t2, stretch]
-        if resistance and resistance > t1:
-            candidates_t2.append(resistance)
-        if swing_range > 0:
-            candidates_t2.append(price + swing_range * 2.0)
-            candidates_t2.append(price + swing_range * 2.618)
-        t2 = max(candidates_t2)
-
-        stop = price * (1 - stop_pct)
-        if support and support < price:
-            stop = max(stop, support)
+        t1 = resistance if resistance and resistance > price else price + 2 * a
         return {
-            "entryLow": price - band,
-            "entryHigh": price + band * 0.6,
+            "entryLow": price - 0.25 * a,
+            "entryHigh": price + 0.15 * a,
             "targetPrice": t1,
-            "target2": t2,
-            "stopLoss": stop,
+            "target2": max(t1, price) + 1.2 * a,
+            "stopLoss": (support if support and support < price else price - 1.5 * a),
         }
-
-    floor_t1 = price * (1 - min_profit)
-    atr_t1 = price - atr_mult_t1 * a
-    # Maximize short profit: lowest (farthest) of floor / ATR / swing low / measured moves
-    candidates_t1 = [floor_t1, atr_t1]
-    if support and support < price:
-        candidates_t1.append(support)
-    if swing_range > 0:
-        candidates_t1.append(price - swing_range)
-        candidates_t1.append(price - swing_range * 1.618)
-    t1 = min(candidates_t1)
-
-    atr_t2 = price - atr_mult_t2 * a
-    candidates_t2 = [t1 * 0.85, atr_t2, t1 - abs(price - t1) * 0.35]
-    if support and support < t1:
-        candidates_t2.append(support)
-    if swing_range > 0:
-        candidates_t2.append(price - swing_range * 2.0)
-        candidates_t2.append(price - swing_range * 2.618)
-    t2 = min(candidates_t2)
-
-    stop = price * (1 + stop_pct)
-    if resistance and resistance > price:
-        stop = min(stop, resistance)
+    t1 = support if support and support < price else price - 2 * a
     return {
-        "entryLow": price - band * 0.6,
-        "entryHigh": price + band,
+        "entryLow": price - 0.15 * a,
+        "entryHigh": price + 0.25 * a,
         "targetPrice": t1,
-        "target2": t2,
-        "stopLoss": stop,
+        "target2": min(t1, price) - 1.2 * a,
+        "stopLoss": (resistance if resistance and resistance > price else price + 1.5 * a),
     }

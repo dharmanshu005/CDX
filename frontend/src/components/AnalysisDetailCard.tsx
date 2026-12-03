@@ -155,7 +155,7 @@ export function AnalysisDetailCard({
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">
-            Opening &amp; closing — max profit (min 20%, no cap)
+            Opening &amp; closing prices
           </div>
           {prediction.entryLow != null && prediction.targetPrice != null ? (
             <span
@@ -187,7 +187,7 @@ export function AnalysisDetailCard({
                 tone="sell"
               />
               <SetupCell
-                label="Closing T1 (min 20%, stretch OK)"
+                label="Closing target 1"
                 value={formatPrice(prediction.targetPrice)}
                 tone="buy"
               />

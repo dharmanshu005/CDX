@@ -24,10 +24,6 @@ class Settings:
     model_dir: Path = Path(os.getenv("MODEL_DIR", "models"))
     min_candles: int = int(os.getenv("MIN_CANDLES_FOR_SIGNAL", "50"))
     model_version: str = os.getenv("MODEL_VERSION", "hybrid-xgb-v0.1")
-    # Minimum profit floor for closing target (0.20 = 20%). No maximum — chart can aim higher.
-    target_profit_pct: float = float(os.getenv("TARGET_PROFIT_PCT", "0.20"))
-    # Stop distance as fraction of price (0.10 = 10% risk)
-    stop_loss_pct: float = float(os.getenv("STOP_LOSS_PCT", "0.10"))
 
     @property
     def llm_configured(self) -> bool:

@@ -74,46 +74,14 @@ export function localPredict(input: {
       : trend === "Bearish" || bearishProbability > bullishProbability
         ? "SELL"
         : "BUY";
-  // Maximize profit: min 20% floor, no max — S/R + measured moves can be 30/50/100%+
-  const minProfit = 0.2;
-  const stopPct = 0.1;
-  const band = Math.max(atrProxy * 0.35, price * 0.005);
+  const longScale =
+    input.timeframe === "30d" || input.timeframe === "90d"
+      ? 2.8
+      : input.timeframe === "7d" || input.timeframe === "24h"
+        ? 1.6
+        : 1;
+  const a = atrProxy * longScale;
   const bearishSetup = setupSide === "SELL";
-  const atrT1 = atrProxy * 4;
-  const atrT2 = atrProxy * 7;
-  const swingRange =
-    support != null && resistance != null && resistance > support
-      ? resistance - support
-      : 0;
-  let target1: number | null = null;
-  let target2: number | null = null;
-  if (!insufficient) {
-    if (bearishSetup) {
-      const floor = price * (1 - minProfit);
-      const candidates = [floor, price - atrT1];
-      if (support != null) candidates.push(support);
-      if (swingRange > 0) {
-        candidates.push(price - swingRange, price - swingRange * 1.618);
-      }
-      target1 = Math.min(...candidates);
-      const t2c = [target1 * 0.85, price - atrT2];
-      if (support != null) t2c.push(support);
-      if (swingRange > 0) t2c.push(price - swingRange * 2, price - swingRange * 2.618);
-      target2 = Math.min(...t2c);
-    } else {
-      const floor = price * (1 + minProfit);
-      const candidates = [floor, price + atrT1];
-      if (resistance != null) candidates.push(resistance);
-      if (swingRange > 0) {
-        candidates.push(price + swingRange, price + swingRange * 1.618);
-      }
-      target1 = Math.max(...candidates);
-      const t2c = [target1 * 1.15, price + atrT2];
-      if (resistance != null) t2c.push(resistance);
-      if (swingRange > 0) t2c.push(price + swingRange * 2, price + swingRange * 2.618);
-      target2 = Math.max(...t2c);
-    }
-  }
 
   return {
     symbol: input.symbol,
@@ -122,15 +90,27 @@ export function localPredict(input: {
     timeframe: input.timeframe,
     signal,
     trend,
-    entryLow: insufficient ? null : price - band,
-    entryHigh: insufficient ? null : price + band * 0.6,
-    targetPrice: target1,
-    target2,
+    entryLow: insufficient ? null : price - 0.25 * a,
+    entryHigh: insufficient ? null : price + 0.15 * a,
+    targetPrice: insufficient
+      ? null
+      : bearishSetup
+        ? support != null && support < price
+          ? support
+          : price - 2 * a
+        : resistance != null && resistance > price
+          ? resistance
+          : price + 2 * a,
+    target2: insufficient
+      ? null
+      : bearishSetup
+        ? price - 3.2 * a
+        : price + 3.2 * a,
     stopLoss: insufficient
       ? null
       : bearishSetup
-        ? price * (1 + stopPct)
-        : price * (1 - stopPct),
+        ? price + 1.5 * a
+        : price - 1.5 * a,
     confidence: insufficient ? 0.3 : 0.55,
     risk: "Medium" as const,
     bullishProbability,
