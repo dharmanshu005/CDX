@@ -328,17 +328,43 @@ router.get("/scanner", async (req, res) => {
     const rawRows = (scanned.results || []) as Array<Record<string, unknown>>;
     const results = rawRows.map((r) => {
       const signal = String(r.signal || "WAIT");
+      const confidence = Number(r.confidence || 0);
+      const change24h = Number(r.change24h ?? r.change_24h ?? 0);
+      const volume24h = Number(r.volume24h ?? r.volume_24h ?? 0);
+      // Rank score: model confidence + mild trend confirmation from 24h move
+      const trendBoost =
+        signal === "BUY"
+          ? Math.max(-0.05, Math.min(0.08, change24h / 100))
+          : signal === "SELL"
+            ? Math.max(-0.05, Math.min(0.08, -change24h / 100))
+            : 0;
+      const rankScore = confidence + trendBoost + Math.min(0.03, Math.log10(volume24h + 10) / 100);
       return {
         ...r,
         signal,
+        confidence,
+        change24h,
+        volume24h,
+        lastPrice: Number(r.lastPrice ?? r.current_price ?? 0),
         timeframe: scanTf,
         investMode,
         entryLow: (r.entryLow as number | null | undefined) ?? null,
         entryHigh: (r.entryHigh as number | null | undefined) ?? null,
         targetPrice: (r.targetPrice as number | null | undefined) ?? null,
         stopLoss: (r.stopLoss as number | null | undefined) ?? null,
+        rankScore,
       };
     });
+    const byRank = (a: (typeof results)[number], b: (typeof results)[number]) =>
+      Number(b.rankScore || 0) - Number(a.rankScore || 0);
+    const topBuysToday = results
+      .filter((r) => r.signal === "BUY")
+      .sort(byRank)
+      .slice(0, 5);
+    const topSellsToday = results
+      .filter((r) => r.signal === "SELL")
+      .sort(byRank)
+      .slice(0, 5);
     const buy = results.filter((r) => r.signal === "BUY").length;
     const sell = results.filter((r) => r.signal === "SELL").length;
     const wait = results.filter(
@@ -357,6 +383,8 @@ router.get("/scanner", async (req, res) => {
         bias:
           buy > sell + 2 ? "Bullish" : sell > buy + 2 ? "Bearish" : "Neutral",
       },
+      topBuysToday,
+      topSellsToday,
       results,
     });
   } catch (err) {

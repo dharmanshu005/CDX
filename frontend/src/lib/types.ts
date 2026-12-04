@@ -92,7 +92,7 @@ export interface SupportingPrediction {
 
 /** Forward outlook for next 5m / 15m / 1h with entry + targets */
 export interface FutureHorizonForecast {
-  horizon: "5m" | "15m" | "1h";
+  horizon: "5m" | "15m" | "1h" | "24h";
   label: string;
   signal: SignalAction;
   trend: TrendLabel;

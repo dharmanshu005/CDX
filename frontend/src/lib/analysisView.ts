@@ -60,6 +60,26 @@ export function signalCounts(rows: ScannerRow[]) {
   };
 }
 
+/** Today's strongest BUY/SELL picks from scanner trend analysis. */
+export function topPicksToday(rows: ScannerRow[], side: "BUY" | "SELL", limit = 5) {
+  return [...rows]
+    .filter((r) => r.signal === side)
+    .sort((a, b) => {
+      const score = (r: ScannerRow) => {
+        const conf = Number(r.confidence || 0);
+        const ch = Number(r.change24h || 0);
+        const vol = Number(r.volume24h || 0);
+        const trendBoost =
+          side === "BUY"
+            ? Math.max(-0.05, Math.min(0.08, ch / 100))
+            : Math.max(-0.05, Math.min(0.08, -ch / 100));
+        return conf + trendBoost + Math.min(0.03, Math.log10(vol + 10) / 100);
+      };
+      return score(b) - score(a);
+    })
+    .slice(0, limit);
+}
+
 export function indicatorRows(prediction: AiPrediction): IndicatorRow[] {
   const ind = prediction.indicators || {};
   const rsi = typeof ind.rsi14 === "number" ? ind.rsi14 : null;

@@ -59,7 +59,7 @@ class SupportingPrediction(BaseModel):
 class FutureHorizonForecast(BaseModel):
     """Forward outlook for a fixed window (next 5m / 15m / 1h)."""
 
-    horizon: Literal["5m", "15m", "1h"]
+    horizon: Literal["5m", "15m", "1h", "24h"]
     label: str
     signal: Literal["BUY", "SELL", "HOLD", "WAIT"]
     trend: Literal["Bullish", "Bearish", "Neutral"]

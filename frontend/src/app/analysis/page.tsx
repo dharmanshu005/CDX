@@ -8,6 +8,7 @@ import {
   marketBias,
   pickOverviewTickers,
   signalCounts,
+  topPicksToday,
   type ScannerRow,
 } from "@/lib/analysisView";
 import { cn, formatPct, formatPrice } from "@/lib/utils";
@@ -15,6 +16,7 @@ import type { InvestMode } from "@/lib/chartHorizon";
 import { AnalysisDetailCard } from "@/components/AnalysisDetailCard";
 import { OpportunityCard } from "@/components/OpportunityCard";
 import { PairSearchSelect } from "@/components/PairSearchSelect";
+import { TodayTopPicks } from "@/components/TodayTopPicks";
 
 function AnalysisInner() {
   const params = useSearchParams();
@@ -42,6 +44,8 @@ function AnalysisInner() {
     );
     return sorted.slice(0, 6);
   }, [scanner]);
+  const topBuys = useMemo(() => topPicksToday(scanner, "BUY", 5), [scanner]);
+  const topSells = useMemo(() => topPicksToday(scanner, "SELL", 5), [scanner]);
 
   const loadInsight = async (nextPair = pair) => {
     setLoading(true);
@@ -81,13 +85,19 @@ function AnalysisInner() {
         api<{ tickers: Ticker[]; mode: MarketMode }>(
           "/api/market/tickers?venue=futures"
         ),
-        api<{ results: ScannerRow[] }>(
-          `/api/ai/scanner?limit=24&mode=${investMode}`
-        ).catch(() => ({ results: [] as ScannerRow[] })),
+        api<{
+          results: ScannerRow[];
+          topBuysToday?: ScannerRow[];
+          topSellsToday?: ScannerRow[];
+        }>(`/api/ai/scanner?limit=40&mode=${investMode}`).catch(() => ({
+          results: [] as ScannerRow[],
+        })),
       ]);
       setTickers(tickerRes.tickers || []);
       setMode(tickerRes.mode);
-      setScanner(scanRes.results || []);
+      // Prefer server-ranked tops when present; still keep full results for counts
+      const rows = scanRes.results || [];
+      setScanner(rows);
     } catch (err) {
       console.error(err);
     } finally {
@@ -224,6 +234,14 @@ function AnalysisInner() {
         </div>
       </section>
 
+      <TodayTopPicks
+        buys={topBuys}
+        sells={topSells}
+        loading={scanLoading}
+        onOpen={openPair}
+        selectedPair={pair}
+      />
+
       {/* Controls */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="inline-flex w-full rounded-md border border-[var(--border)] p-0.5 sm:w-auto">
@@ -258,7 +276,10 @@ function AnalysisInner() {
         />
         {investMode === "short" ? (
           <div className="rounded-md border border-[var(--border)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--muted)]">
-            Combined <span className="text-[var(--text)]">1m · 5m · 15m · 30m · 1h</span>
+            All charts{" "}
+            <span className="text-[var(--text)]">
+              1m · 5m · 15m · 30m · 1h · 1d · 1w · 1M · 1Y
+            </span>
           </div>
         ) : (
           <select

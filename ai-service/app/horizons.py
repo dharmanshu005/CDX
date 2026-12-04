@@ -11,6 +11,7 @@ HORIZON_SPECS: tuple[tuple[str, str, tuple[str, ...], float], ...] = (
     ("5m", "Next 5 minutes", ("tf_5m", "tf_1m", "tf_15m"), 0.85),
     ("15m", "Next 15 minutes", ("tf_15m", "tf_5m", "tf_30m", "tf_1h"), 1.15),
     ("1h", "Next 1 hour", ("tf_1h", "tf_30m", "tf_15m", "tf_1d"), 1.6),
+    ("24h", "Next 24 hours", ("tf_1d", "tf_1h", "tf_1w", "tf_1Y"), 2.4),
 )
 
 ALL_CHART_ORDER = (

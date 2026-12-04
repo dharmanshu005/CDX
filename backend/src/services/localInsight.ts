@@ -193,7 +193,7 @@ function buildFutureHorizonsFromEngines(
   price: number
 ) {
   const specs: Array<{
-    horizon: "5m" | "15m" | "1h";
+    horizon: "5m" | "15m" | "1h" | "24h";
     label: string;
     preferred: string[];
     atrScale: number;
@@ -213,8 +213,14 @@ function buildFutureHorizonsFromEngines(
     {
       horizon: "1h",
       label: "Next 1 hour",
-      preferred: ["tf_1h", "tf_30m", "tf_15m"],
+      preferred: ["tf_1h", "tf_30m", "tf_15m", "tf_1d"],
       atrScale: 1.6,
+    },
+    {
+      horizon: "24h",
+      label: "Next 24 hours",
+      preferred: ["tf_1d", "tf_1h", "tf_1w", "tf_1Y"],
+      atrScale: 2.4,
     },
   ];
 

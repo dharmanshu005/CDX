@@ -13,7 +13,7 @@ export function FutureHorizons({
   return (
     <div>
       <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)] sm:text-xs">
-        Future prediction — next 5m / 15m / 1h
+        Future prediction — next 5m / 15m / 1h / 24h
       </div>
       <p className="mb-2 text-[11px] text-[var(--muted)]">
         Built from <span className="text-[var(--text)]">all graphs</span> for
@@ -21,7 +21,7 @@ export function FutureHorizons({
         BUY/SELL; entry and targets use merged support/resistance across that
         stack. Analytical only — not guaranteed.
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {horizons.map((h) => (
           <HorizonCard key={h.horizon} h={h} />
         ))}

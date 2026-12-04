@@ -282,7 +282,9 @@ def _combine_engines(
         ]
         if bits:
             rationale.append(
-                "Future windows (from all graphs 1m–1Y): " + ", ".join(bits) + "."
+                "Future windows 5m/15m/1h/24h (from all graphs 1m–1Y): "
+                + ", ".join(bits)
+                + "."
             )
             reasoning = " ".join(rationale)
 
