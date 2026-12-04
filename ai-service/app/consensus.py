@@ -272,6 +272,7 @@ def _combine_engines(
         engines=all_engines,
         current_price=current_price,
         fallback_indicators=indicators,
+        cache_key=f"{pair}:{symbol}",
     )
     if future_horizons and quality == "ok":
         bits = [

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from .schemas import FutureHorizonForecast, TechnicalIndicators
@@ -25,6 +26,9 @@ ALL_CHART_ORDER = (
     "tf_1M",
     "tf_1Y",
 )
+
+# Pin 1h / 24h forecasts so they do not flicker on every refresh
+_STABLE_CACHE: dict[str, tuple[str, list[FutureHorizonForecast]]] = {}
 
 
 def _pick_engine(
@@ -53,6 +57,22 @@ def _as_indicators(raw: Any) -> TechnicalIndicators:
     return TechnicalIndicators()
 
 
+def _stable_round(price: float) -> float:
+    """Snap prices so tiny tick noise does not rewrite targets."""
+    p = abs(float(price))
+    if p >= 1000:
+        step = 1.0
+    elif p >= 100:
+        step = 0.1
+    elif p >= 10:
+        step = 0.01
+    elif p >= 1:
+        step = 0.001
+    else:
+        step = 0.00001
+    return round(float(price) / step) * step
+
+
 def _stack_vote(engines: list[dict[str, Any]]) -> dict[str, Any]:
     """Majority BUY/SELL across every usable chart (1m→1Y)."""
     usable = [e for e in engines if e.get("dataQuality") != "insufficient"]
@@ -68,6 +88,7 @@ def _stack_vote(engines: list[dict[str, Any]]) -> dict[str, Any]:
             "buy_votes": 0,
             "sell_votes": 0,
             "charts": [],
+            "usable": 0,
         }
 
     buys = [e for e in usable if e.get("signal") == "BUY"]
@@ -135,18 +156,73 @@ def _merged_structure(engines: list[dict[str, Any]]) -> tuple[float | None, floa
     return support, resistance, atr
 
 
+def _sr_bias(
+    price: float,
+    support: float | None,
+    resistance: float | None,
+) -> dict[str, Any]:
+    """
+    Client rule for 1h/24h: read support/resistance and say BUY or SELL.
+
+    Near support → BUY toward resistance.
+    Near resistance → SELL toward support.
+    """
+    if support is None or resistance is None or resistance <= support:
+        return {"ok": False}
+
+    mid = (support + resistance) / 2.0
+    span = resistance - support
+    # Position in the range: 0 = at support, 1 = at resistance
+    pos = (price - support) / span if span > 0 else 0.5
+    pos = max(0.0, min(1.0, pos))
+
+    if pos <= 0.45:
+        side, signal, trend = "BUY", "BUY", "Bullish"
+        conf = 0.55 + (0.45 - pos) * 0.5
+    elif pos >= 0.55:
+        side, signal, trend = "SELL", "SELL", "Bearish"
+        conf = 0.55 + (pos - 0.55) * 0.5
+    else:
+        # Mid-range: wait unless clearly tilted
+        if price >= mid:
+            side, signal, trend = "SELL", "HOLD", "Neutral"
+        else:
+            side, signal, trend = "BUY", "HOLD", "Neutral"
+        conf = 0.42
+
+    return {
+        "ok": True,
+        "side": side,
+        "signal": signal,
+        "trend": trend,
+        "confidence": float(min(0.92, max(0.4, conf))),
+        "support": float(support),
+        "resistance": float(resistance),
+        "mid": float(mid),
+        "pos": float(pos),
+    }
+
+
+def _hour_bucket() -> int:
+    return int(time.time() // 3600)
+
+
+def _day_bucket() -> int:
+    return int(time.time() // 86400)
+
+
 def build_future_horizons(
     *,
     engines: list[dict[str, Any]],
     current_price: float,
     fallback_indicators: TechnicalIndicators | None = None,
+    cache_key: str | None = None,
 ) -> list[FutureHorizonForecast]:
     """
-    Future 5m / 15m / 1h outlooks from ALL coin charts (1m→1Y).
+    Future 5m / 15m / 1h / 24h from ALL coin charts (1m→1Y).
 
-    Buy/Sell bias = majority across every usable timeframe.
-    Targets = merged support/resistance from the full stack, sized with
-    the horizon's local ATR for the next-N move.
+    1h & 24h: BUY/SELL decided from support vs resistance, with fixed
+    targets locked for the hour/day so levels do not flicker each refresh.
     """
     out: list[FutureHorizonForecast] = []
     price = float(current_price or 0)
@@ -155,16 +231,41 @@ def build_future_horizons(
 
     vote = _stack_vote(engines)
     merged_support, merged_resistance, merged_atr = _merged_structure(engines)
+    # Prefer 1h chart S/R for the 1-hour future call
+    h1 = _pick_engine(engines, ("tf_1h", "tf_30m", "tf_15m", "tf_1d"))
+    h1_inds = _as_indicators(h1.get("indicators") if h1 else None)
+    sr_support = h1_inds.support if h1_inds.support is not None else merged_support
+    sr_resistance = (
+        h1_inds.resistance if h1_inds.resistance is not None else merged_resistance
+    )
+    sr = _sr_bias(price, sr_support, sr_resistance)
+
     charts_line = ", ".join(vote["charts"]) if vote["charts"] else "available charts"
     basis = (
         f"All-graph vote BUY={vote['buy_votes']} SELL={vote['sell_votes']} "
         f"of {vote['usable']} · {charts_line}"
     )
 
+    # Serve locked 1h/24h from cache when structure has not broken
+    lock_token = (
+        f"{cache_key or 'pair'}|"
+        f"h{_hour_bucket()}|d{_day_bucket()}|"
+        f"s{_stable_round(sr_support or 0)}|r{_stable_round(sr_resistance or 0)}"
+    )
+    cached = _STABLE_CACHE.get(cache_key or "")
+    cached_by_horizon: dict[str, FutureHorizonForecast] = {}
+    if cached and cached[0] == lock_token:
+        for item in cached[1]:
+            cached_by_horizon[item.horizon] = item
+
     for horizon, label, preferred, atr_scale in HORIZON_SPECS:
+        # Keep longer windows fixed within their lock window
+        if horizon in ("1h", "24h") and horizon in cached_by_horizon:
+            out.append(cached_by_horizon[horizon])
+            continue
+
         local = _pick_engine(engines, preferred)
         if local is None and not engines:
-            inds = fallback_indicators or TechnicalIndicators()
             out.append(
                 FutureHorizonForecast(
                     horizon=horizon,  # type: ignore[arg-type]
@@ -203,6 +304,70 @@ def build_future_horizons(
             )
             continue
 
+        # 1h / 24h: S/R decides BUY or SELL and fixes the target
+        if horizon in ("1h", "24h") and sr.get("ok"):
+            side = str(sr["side"])
+            signal = str(sr["signal"])
+            trend = str(sr["trend"])
+            conf = float(sr["confidence"])
+            # Blend lightly with all-graph vote when both agree
+            if vote["signal"] in ("BUY", "SELL") and vote["signal"] == side:
+                conf = min(0.95, conf + 0.08)
+            support = float(sr["support"])
+            resistance = float(sr["resistance"])
+
+            band = max(float(atr or price * 0.01) * 0.2, price * 0.0015)
+            if side == "BUY":
+                entry_low = _stable_round(price - band)
+                entry_high = _stable_round(min(price + band * 0.5, resistance))
+                target1 = _stable_round(resistance)
+                target2 = _stable_round(resistance + (resistance - support) * 0.25)
+                stop = _stable_round(support)
+                projected = target1
+            else:
+                entry_low = _stable_round(max(price - band * 0.5, support))
+                entry_high = _stable_round(price + band)
+                target1 = _stable_round(support)
+                target2 = _stable_round(support - (resistance - support) * 0.25)
+                stop = _stable_round(resistance)
+                projected = target1
+
+            move_pct = ((projected - price) / price) * 100.0
+            lock_note = (
+                "Fixed for this clock hour"
+                if horizon == "1h"
+                else "Fixed for this UTC day"
+            )
+            summary = (
+                f"{label}: S/R read → {signal}. "
+                f"Support {_stable_round(support)}, resistance {_stable_round(resistance)}. "
+                f"{'BUY target (up)' if side == 'BUY' else 'SELL target (down)'} "
+                f"{projected} ({move_pct:+.2f}%). "
+                f"Entry {entry_low}–{entry_high}. {lock_note} so levels stay stable. "
+                f"Also checked: {basis}."
+            )
+
+            out.append(
+                FutureHorizonForecast(
+                    horizon=horizon,  # type: ignore[arg-type]
+                    label=label,
+                    signal=signal if signal in ("BUY", "SELL", "HOLD", "WAIT") else side,  # type: ignore[arg-type]
+                    trend=trend,  # type: ignore[arg-type]
+                    confidence=conf,
+                    projectedPrice=float(projected),
+                    expectedMovePct=float(move_pct),
+                    entryLow=float(entry_low),
+                    entryHigh=float(entry_high),
+                    targetPrice=float(target1),
+                    target2=float(target2),
+                    stopLoss=float(stop),
+                    summary=summary,
+                    dataQuality="ok",
+                )
+            )
+            continue
+
+        # Shorter windows: stack vote + ATR (may update more often)
         side = vote["side"]
         signal = vote["signal"]
         trend = vote["trend"]
@@ -220,10 +385,7 @@ def build_future_horizons(
         a = float(atr or price * 0.015) * atr_scale
         move_strength = 0.45 + 0.55 * min(max(conf, 0.0), 1.0)
         delta = a * move_strength
-        if side == "SELL":
-            projected = price - delta
-        else:
-            projected = price + delta
+        projected = price - delta if side == "SELL" else price + delta
 
         t1 = levels.get("targetPrice")
         if isinstance(t1, (int, float)) and t1 > 0:
@@ -231,14 +393,31 @@ def build_future_horizons(
                 projected = min(max(projected, price), float(t1))
             else:
                 projected = max(min(projected, price), float(t1))
+
+        projected = _stable_round(projected)
         move_pct = ((projected - price) / price) * 100.0
+        entry_low = _stable_round(float(levels.get("entryLow") or price))
+        entry_high = _stable_round(float(levels.get("entryHigh") or price))
+        target1 = _stable_round(float(levels.get("targetPrice") or projected))
+        target2_raw = levels.get("target2")
+        target2 = (
+            _stable_round(float(target2_raw))
+            if isinstance(target2_raw, (int, float))
+            else None
+        )
+        stop_raw = levels.get("stopLoss")
+        stop = (
+            _stable_round(float(stop_raw))
+            if isinstance(stop_raw, (int, float))
+            else None
+        )
 
         direction_word = "up" if side == "BUY" else "down"
         summary = (
             f"{label}: all-graph bias {signal} ({trend}). "
             f"Price may move {direction_word} toward {projected:,.4f} "
-            f"({move_pct:+.2f}%). Entry {levels.get('entryLow')}–{levels.get('entryHigh')}, "
-            f"target {levels.get('targetPrice')}. Basis: {basis}."
+            f"({move_pct:+.2f}%). Entry {entry_low}–{entry_high}, "
+            f"target {target1}. Basis: {basis}."
         )
 
         out.append(
@@ -250,14 +429,20 @@ def build_future_horizons(
                 confidence=conf,
                 projectedPrice=float(projected),
                 expectedMovePct=float(move_pct),
-                entryLow=levels.get("entryLow"),  # type: ignore[arg-type]
-                entryHigh=levels.get("entryHigh"),  # type: ignore[arg-type]
-                targetPrice=levels.get("targetPrice"),  # type: ignore[arg-type]
-                target2=levels.get("target2"),  # type: ignore[arg-type]
-                stopLoss=levels.get("stopLoss"),  # type: ignore[arg-type]
+                entryLow=float(entry_low),
+                entryHigh=float(entry_high),
+                targetPrice=float(target1),
+                target2=target2,
+                stopLoss=stop,
                 summary=summary,
                 dataQuality="ok",
             )
         )
+
+    if cache_key:
+        # Only lock the stable horizons
+        locked = [h for h in out if h.horizon in ("1h", "24h") and h.dataQuality == "ok"]
+        if locked:
+            _STABLE_CACHE[cache_key] = (lock_token, locked)
 
     return out

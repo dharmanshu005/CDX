@@ -16,10 +16,12 @@ export function FutureHorizons({
         Future prediction — next 5m / 15m / 1h / 24h
       </div>
       <p className="mb-2 text-[11px] text-[var(--muted)]">
-        Built from <span className="text-[var(--text)]">all graphs</span> for
-        this coin (1m, 5m, 15m, 30m, 1h, 1d, 1w, 1M, 1Y). Majority vote sets
-        BUY/SELL; entry and targets use merged support/resistance across that
-        stack. Analytical only — not guaranteed.
+        Built from <span className="text-[var(--text)]">all graphs</span>{" "}
+        (1m–1Y).{" "}
+        <span className="text-[var(--text)]">Next 1 hour</span> reads
+        support/resistance to say BUY or SELL and locks entry/targets for this
+        clock hour so numbers do not keep changing. Analytical only — not
+        guaranteed.
       </p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {horizons.map((h) => (
@@ -48,6 +50,8 @@ function HorizonCard({ h }: { h: FutureHorizonForecast }) {
         ? "negative"
         : "";
 
+  const stable = h.horizon === "1h" || h.horizon === "24h";
+
   return (
     <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -58,6 +62,11 @@ function HorizonCard({ h }: { h: FutureHorizonForecast }) {
           <div className={`mt-0.5 text-sm font-semibold ${accent}`}>
             {h.signal}
           </div>
+          {stable && (
+            <div className="mt-0.5 text-[10px] text-[var(--muted)]">
+              S/R based · fixed levels
+            </div>
+          )}
         </div>
         <div className="text-right text-[10px] text-[var(--muted)]">
           {(h.confidence * 100).toFixed(0)}% · {h.trend}

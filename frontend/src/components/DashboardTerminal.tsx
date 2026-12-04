@@ -163,7 +163,8 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
     const venueQs = `venue=${venue}`;
     const tickMs = 4_000;
     const candleMs = 12_000;
-    const insightMs = investMode === "short" ? 90_000 : 180_000;
+    // Keep AI / future levels stable; chart still polls live separately
+    const insightMs = investMode === "short" ? 300_000 : 600_000;
 
     const pollBook = async () => {
       try {

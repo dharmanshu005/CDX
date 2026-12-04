@@ -139,7 +139,7 @@ function AnalysisInner() {
     }, 5_000);
     const insightTimer = setInterval(() => {
       void loadInsight(pair);
-    }, investMode === "short" ? 90_000 : 180_000);
+    }, investMode === "short" ? 300_000 : 600_000);
     return () => {
       clearInterval(tickersTimer);
       clearInterval(insightTimer);

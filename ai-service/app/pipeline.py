@@ -128,6 +128,7 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
         engines=synthetic_engines,
         current_price=req.current_price,
         fallback_indicators=indicators,
+        cache_key=f"{req.pair}:{req.symbol}",
     )
 
     return PredictionOut(

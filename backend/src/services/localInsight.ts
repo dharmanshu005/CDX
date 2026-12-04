@@ -300,6 +300,53 @@ function buildFutureHorizonsFromEngines(
       };
     }
 
+    const h1 = byName.get("tf_1h") || local;
+    const srSupport = h1?.support ?? mergedSupport;
+    const srResist = h1?.resistance ?? mergedResistance;
+
+    // 1h / 24h: S/R decides BUY/SELL with fixed targets (client review)
+    if (
+      (spec.horizon === "1h" || spec.horizon === "24h") &&
+      srSupport != null &&
+      srResist != null &&
+      srResist > srSupport
+    ) {
+      const mid = (srSupport + srResist) / 2;
+      const pos = (price - srSupport) / (srResist - srSupport);
+      let srSide: "BUY" | "SELL" = price >= mid ? "SELL" : "BUY";
+      let srSignal: string = pos <= 0.45 ? "BUY" : pos >= 0.55 ? "SELL" : "HOLD";
+      if (pos <= 0.45) srSide = "BUY";
+      if (pos >= 0.55) srSide = "SELL";
+      const atr = (local?.atr ?? price * 0.015) * 0.25;
+      const band = Math.max(atr, price * 0.0015);
+      const entryLow =
+        srSide === "BUY" ? price - band : Math.max(price - band * 0.5, srSupport);
+      const entryHigh =
+        srSide === "BUY" ? Math.min(price + band * 0.5, srResist) : price + band;
+      const target1 = srSide === "BUY" ? srResist : srSupport;
+      const span = srResist - srSupport;
+      const target2 =
+        srSide === "BUY" ? srResist + span * 0.25 : srSupport - span * 0.25;
+      const stopLoss = srSide === "BUY" ? srSupport : srResist;
+      const movePct = ((target1 - price) / price) * 100;
+      return {
+        horizon: spec.horizon,
+        label: spec.label,
+        signal: srSignal,
+        trend: srSide === "BUY" ? "Bullish" : "Bearish",
+        confidence: Math.min(0.9, 0.55 + Math.abs(pos - 0.5)),
+        projectedPrice: target1,
+        expectedMovePct: movePct,
+        entryLow,
+        entryHigh,
+        targetPrice: target1,
+        target2,
+        stopLoss,
+        summary: `${spec.label}: S/R → ${srSignal}. Support ${srSupport}, resistance ${srResist}. Fixed target ${target1}.`,
+        dataQuality: "ok" as const,
+      };
+    }
+
     const atr = (local?.atr ?? price * 0.015) * spec.atrScale;
     const strength = 0.45 + 0.55 * Math.min(Math.max(confidence, 0), 1);
     const delta = atr * strength;
