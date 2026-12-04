@@ -18,6 +18,18 @@ from .schemas import (
 )
 from .ta_engine import compute_indicators, levels_from_atr, rule_based_signal
 
+
+def _candles_for_4h_sr(engines: list[dict[str, Any]], req: ConsensusRequest | None = None) -> list[Candle]:
+    """Prefer 1m (then 5m) CoinDCX bars for last-4h support/resistance."""
+    if req is not None:
+        for item in list(req.interval_series or []):
+            if item.interval in ("1m", "5m") and item.candles:
+                return list(item.candles)
+        if req.candles_short:
+            return list(req.candles_short)
+    # engines do not store candles; empty → horizons falls back to indicator S/R
+    return []
+
 # Short-term stack: combine these intervals into one prediction
 SHORT_STACK = ("1m", "5m", "15m", "30m", "1h")
 
@@ -98,6 +110,7 @@ def _combine_engines(
     pair: str,
     model_tag: str,
     display_engines: list[dict[str, Any]] | None = None,
+    candles_4h: list[Candle] | None = None,
 ) -> PredictionOut:
     """
     engines = vote pool for main consensus.
@@ -273,6 +286,9 @@ def _combine_engines(
         current_price=current_price,
         fallback_indicators=indicators,
         cache_key=f"{pair}:{symbol}",
+        candles_4h=candles_4h or [],
+        pair=pair,
+        symbol=symbol,
     )
     if future_horizons and quality == "ok":
         bits = [
@@ -283,9 +299,9 @@ def _combine_engines(
         ]
         if bits:
             rationale.append(
-                "Future windows 5m/15m/1h/24h (from all graphs 1m–1Y): "
+                "Future windows: "
                 + ", ".join(bits)
-                + "."
+                + ". Next 1h uses last 4h CoinDCX S/R and stays locked 1 hour (Reset to recompute)."
             )
             reasoning = " ".join(rationale)
 
@@ -375,6 +391,7 @@ def predict_short_stack(req: ConsensusRequest) -> PredictionOut:
         symbol=req.symbol,
         pair=req.pair,
         model_tag="full-stack-1m-1y",
+        candles_4h=_candles_for_4h_sr(all_engines, req),
     )
 
 
@@ -410,6 +427,7 @@ def predict_long_dual(req: ConsensusRequest) -> PredictionOut:
         symbol=req.symbol,
         pair=req.pair,
         model_tag="consensus-1y+full-stack",
+        candles_4h=_candles_for_4h_sr(display, req),
     )
 
 
@@ -447,4 +465,5 @@ def predict_consensus(req: ConsensusRequest) -> PredictionOut:
         symbol=req.symbol,
         pair=req.pair,
         model_tag="consensus-legacy",
+        candles_4h=_candles_for_4h_sr([long_eng, short_eng], req),
     )

@@ -90,7 +90,7 @@ export interface SupportingPrediction {
   dataQuality: "ok" | "insufficient" | "demo";
 }
 
-/** Forward outlook for next 5m / 15m / 1h with entry + targets */
+/** Forward outlook for next 5m / 15m / 1h / 24h with entry + targets */
 export interface FutureHorizonForecast {
   horizon: "5m" | "15m" | "1h" | "24h";
   label: string;
@@ -106,6 +106,11 @@ export interface FutureHorizonForecast {
   stopLoss: number | null;
   summary?: string;
   dataQuality: "ok" | "insufficient" | "demo";
+  support?: number | null;
+  resistance?: number | null;
+  analysisBasis?: string | null;
+  lockedUntil?: string | null;
+  lockedForSeconds?: number | null;
 }
 
 export interface AiPrediction {

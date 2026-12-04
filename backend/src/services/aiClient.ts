@@ -129,6 +129,28 @@ export const aiClient = {
       return { results };
     }
   },
+  /** Clear locked next-1h forecast so the next consensus run recomputes from last 4h S/R. */
+  resetHorizonLock: async (payload: { pair: string; symbol?: string }) => {
+    try {
+      return await postJson<{
+        ok: boolean;
+        cleared: boolean;
+        pair: string;
+        message?: string;
+      }>("/v1/reset-horizon-lock", {
+        pair: payload.pair,
+        symbol: payload.symbol || "",
+      });
+    } catch {
+      // Local fallback has no shared lock store — treat as cleared
+      return {
+        ok: true,
+        cleared: true,
+        pair: payload.pair,
+        message: "AI offline — local mode has no lock store; refresh to recompute.",
+      };
+    }
+  },
   chat: async (payload: {
     message: string;
     context?: Record<string, unknown>;

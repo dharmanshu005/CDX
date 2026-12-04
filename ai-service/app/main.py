@@ -8,11 +8,13 @@ from .llm import explain
 from .ml_engine import hybrid_model
 from .consensus import predict_consensus
 from .pipeline import analyze, predict, scan
+from .horizon_lock import lock_status, reset_all, reset_lock
 from .schemas import (
     AnalyzeRequest,
     ChatRequest,
     ConsensusRequest,
     PredictRequest,
+    ResetHorizonLockRequest,
     ScanRequest,
 )
 from .ta_engine import candles_to_df, compute_indicators
@@ -59,6 +61,28 @@ def v1_predict(req: PredictRequest):
 def v1_predict_consensus(req: ConsensusRequest):
     """1Y daily structure + short-term timing; BUY/SELL only when both agree."""
     return predict_consensus(req).model_dump()
+
+
+@app.post("/v1/reset-horizon-lock")
+def v1_reset_horizon_lock(req: ResetHorizonLockRequest):
+    """Clear locked next-1h forecast so the next insight recomputes from last 4h S/R."""
+    cleared = reset_lock(req.pair, req.symbol)
+    return {
+        "ok": True,
+        "cleared": cleared,
+        "pair": req.pair,
+        "message": "1h prediction lock reset. Next analysis will recompute from last 4h S/R.",
+    }
+
+
+@app.get("/v1/horizon-lock/{pair}")
+def v1_horizon_lock_status(pair: str, symbol: str = ""):
+    return lock_status(pair, symbol)
+
+
+@app.post("/v1/reset-horizon-lock-all")
+def v1_reset_horizon_lock_all():
+    return {"ok": True, "cleared": reset_all()}
 
 
 @app.post("/v1/scan")

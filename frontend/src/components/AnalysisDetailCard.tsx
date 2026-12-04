@@ -16,9 +16,13 @@ import { FutureHorizons } from "./FutureHorizons";
 export function AnalysisDetailCard({
   prediction,
   venue = "futures",
+  onResetLock,
+  resetting,
 }: {
   prediction: AiPrediction;
   venue?: "futures" | "spot";
+  onResetLock?: () => void;
+  resetting?: boolean;
 }) {
   const badge = signalBadge(prediction.signal);
   const score = aiScore(prediction.confidence);
@@ -214,7 +218,11 @@ export function AnalysisDetailCard({
         )}
       </div>
 
-      <FutureHorizons horizons={prediction.futureHorizons} />
+      <FutureHorizons
+        horizons={prediction.futureHorizons}
+        onResetLock={onResetLock}
+        resetting={resetting}
+      />
 
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">

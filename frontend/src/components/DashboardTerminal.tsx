@@ -57,6 +57,7 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
   const [prediction, setPrediction] = useState<AiPrediction | null>(null);
   const [analysisWindow, setAnalysisWindow] = useState<AnalysisWindow | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
+  const [resettingLock, setResettingLock] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
@@ -138,6 +139,34 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
       setInsightLoading(false);
     }
   }, [pair, aiTimeframe, investMode]);
+
+  const resetOneHourLock = useCallback(async () => {
+    setResettingLock(true);
+    try {
+      const data = await api<{
+        prediction: AiPrediction;
+        analysisWindow?: AnalysisWindow;
+      }>(
+        `/api/ai/insight/${encodeURIComponent(pair)}/reset-lock?timeframe=${aiTimeframe}&mode=${investMode}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            symbol: prediction?.symbol || "",
+            mode: investMode,
+            timeframe: aiTimeframe,
+          }),
+        }
+      );
+      setPrediction(data.prediction);
+      setAnalysisWindow(
+        data.analysisWindow || data.prediction.analysisWindow || null
+      );
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setResettingLock(false);
+    }
+  }, [pair, aiTimeframe, investMode, prediction?.symbol]);
 
   const nudgeCandle = useCallback(
     (price: number, atMs?: number, volumeDelta = 0) => {
@@ -540,6 +569,8 @@ export function DashboardTerminal({ initialPair = "B-BTC_USDT" }: { initialPair?
               prediction={prediction}
               loading={insightLoading}
               onRefresh={() => void loadInsight()}
+              onResetLock={() => void resetOneHourLock()}
+              resetting={resettingLock}
               analysisWindow={analysisWindow}
             />
           </div>

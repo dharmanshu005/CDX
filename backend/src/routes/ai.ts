@@ -36,7 +36,7 @@ const SHORT_CANDLE_LIMIT: Record<string, number> = {
 
 /** Full coin chart stack used for consensus + future prediction. */
 const FULL_STACK: Array<{ interval: string; limit: number }> = [
-  { interval: "1m", limit: 240 },
+  { interval: "1m", limit: 300 }, // ≥4h of 1m bars for S/R lock
   { interval: "5m", limit: 240 },
   { interval: "15m", limit: 240 },
   { interval: "30m", limit: 200 },
@@ -213,6 +213,38 @@ router.get("/health", async (_req, res) => {
     res.status(503).json({
       ok: false,
       error: err instanceof Error ? err.message : "AI unavailable",
+    });
+  }
+});
+
+router.post("/insight/:pair/reset-lock", optionalAuth, async (req, res) => {
+  try {
+    const pair = decodeURIComponent(req.params.pair);
+    const symbol = String(req.body?.symbol || req.query.symbol || "");
+    const investMode =
+      String(req.query.mode || req.body?.mode || "short").toLowerCase() === "long"
+        ? "long"
+        : "short";
+    const timeframe = String(
+      req.query.timeframe || req.body?.timeframe || (investMode === "long" ? "30d" : "1h")
+    );
+    await aiClient.resetHorizonLock({ pair, symbol });
+    const result = await runConsensusPrediction(pair, timeframe, investMode);
+    res.json({
+      ok: true,
+      reset: true,
+      mode: marketService.getMode(),
+      analysisWindow: result.analysisWindow,
+      prediction: {
+        ...result.prediction,
+        analysisWindow: result.analysisWindow,
+      },
+      message:
+        "Reset done. Next 1h prediction recomputed from last 4h CoinDCX support/resistance and locked for 1 hour.",
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error ? err.message : "Reset lock failed",
     });
   }
 });

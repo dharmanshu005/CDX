@@ -29,6 +29,7 @@ function AnalysisInner() {
   const [tickers, setTickers] = useState<Ticker[]>([]);
   const [mode, setMode] = useState<MarketMode | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [scanLoading, setScanLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,6 +154,42 @@ function AnalysisInner() {
       const url = new URL(window.location.href);
       url.searchParams.set("pair", next);
       window.history.replaceState({}, "", url.toString());
+    }
+  };
+
+  const resetOneHourLock = async () => {
+    setResetting(true);
+    setError(null);
+    try {
+      const res = await api<{
+        prediction: AiPrediction;
+        analysisWindow?: AiPrediction["analysisWindow"];
+      }>(
+        `/api/ai/insight/${encodeURIComponent(pair)}/reset-lock?mode=${investMode}&timeframe=${timeframe}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            symbol: prediction?.symbol || "",
+            mode: investMode,
+            timeframe,
+          }),
+        }
+      );
+      const pred = {
+        ...res.prediction,
+        analysisWindow: res.analysisWindow || res.prediction.analysisWindow,
+      };
+      setPrediction(pred);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Failed to reset 1h prediction"
+      );
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -312,7 +349,12 @@ function AnalysisInner() {
 
       {/* Full detail for selected pair */}
       {prediction ? (
-        <AnalysisDetailCard prediction={prediction} venue="futures" />
+        <AnalysisDetailCard
+          prediction={prediction}
+          venue="futures"
+          onResetLock={() => void resetOneHourLock()}
+          resetting={resetting}
+        />
       ) : (
         <div className="panel rounded-xl p-6 text-sm text-[var(--muted)]">
           {loading

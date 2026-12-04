@@ -57,7 +57,7 @@ class SupportingPrediction(BaseModel):
 
 
 class FutureHorizonForecast(BaseModel):
-    """Forward outlook for a fixed window (next 5m / 15m / 1h)."""
+    """Forward outlook for a fixed window (next 5m / 15m / 1h / 24h)."""
 
     horizon: Literal["5m", "15m", "1h", "24h"]
     label: str
@@ -73,6 +73,17 @@ class FutureHorizonForecast(BaseModel):
     stopLoss: Optional[float] = None
     summary: str = ""
     dataQuality: Literal["ok", "insufficient", "demo"] = "ok"
+    # Next-1h lock metadata (last 4h CoinDCX S/R)
+    support: Optional[float] = None
+    resistance: Optional[float] = None
+    analysisBasis: Optional[str] = None
+    lockedUntil: Optional[str] = None
+    lockedForSeconds: Optional[int] = None
+
+
+class ResetHorizonLockRequest(BaseModel):
+    pair: str
+    symbol: str = ""
 
 
 class ScanItem(BaseModel):

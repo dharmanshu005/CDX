@@ -129,6 +129,9 @@ def predict(req: AnalyzeRequest) -> PredictionOut:
         current_price=req.current_price,
         fallback_indicators=indicators,
         cache_key=f"{req.pair}:{req.symbol}",
+        candles_4h=list(req.candles or []),
+        pair=req.pair,
+        symbol=req.symbol,
     )
 
     return PredictionOut(

@@ -8,11 +8,15 @@ export function AiInsightPanel({
   prediction,
   loading,
   onRefresh,
+  onResetLock,
+  resetting,
   analysisWindow,
 }: {
   prediction: AiPrediction | null;
   loading: boolean;
   onRefresh: () => void;
+  onResetLock?: () => void;
+  resetting?: boolean;
   analysisWindow?: AnalysisWindow | null;
 }) {
   const windowInfo = analysisWindow || prediction?.analysisWindow;
@@ -171,7 +175,11 @@ export function AiInsightPanel({
             </div>
           )}
 
-          <FutureHorizons horizons={prediction.futureHorizons} />
+          <FutureHorizons
+            horizons={prediction.futureHorizons}
+            onResetLock={onResetLock}
+            resetting={resetting}
+          />
 
           <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-3 text-sm">
             <div className="mb-1 text-xs uppercase text-[var(--muted)]">
